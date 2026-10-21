@@ -1,0 +1,25 @@
+# Dependencias y compilados
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Secretos y datos reales: NUNCA al repositorio
+.env
+.env.*
+!.env.example
+CLAUDE.md
+GUIA-LOCAL.md
+logs/
+scratch/
+*.dump
+*.sql.gz
+*.zip
+*.pem
+*.key
+ENGUARDIA-respaldos/
+Pronexo_Trabajadores/
+DOCUMENTOS ORIGINALES/
+
+# Sistema
+.DS_Store
+Thumbs.db

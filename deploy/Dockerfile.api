@@ -1,0 +1,38 @@
+# ── Etapa de compilación ───────────────────────────────────────────────────
+FROM node:22-bookworm-slim AS build
+WORKDIR /app
+
+# Se copian primero los manifiestos: si no cambian, Docker reutiliza la capa
+# de dependencias y el despliegue baja de minutos a segundos.
+COPY api/package*.json ./
+RUN npm ci
+
+COPY api/ ./
+RUN npx prisma generate && npm run build
+
+RUN npm prune --omit=dev
+
+# ── Imagen final ───────────────────────────────────────────────────────────
+FROM node:22-bookworm-slim
+WORKDIR /app
+
+# openssl lo necesita el motor de Prisma; el resto se deja fuera a propósito
+# para reducir superficie de ataque.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl curl \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV NODE_ENV=production
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/prisma ./prisma
+COPY --from=build /app/package.json ./
+
+# Nunca como root: si alguien logra ejecución remota, no es administrador del
+# contenedor.
+USER node
+
+HEALTHCHECK --interval=30s --timeout=4s --start-period=20s --retries=3 \
+  CMD curl -fsS http://localhost:3000/salud || exit 1
+
+EXPOSE 3000
+CMD ["node", "dist/src/main.js"]

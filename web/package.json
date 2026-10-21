@@ -1,0 +1,24 @@
+{
+  "name": "@enguardia/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start:prod": "node serve-prod.js"
+  },
+  "dependencies": {
+    "docx-preview": "^0.4.1",
+    "express": "^4.21.1",
+    "http-proxy-middleware": "^3.0.3",
+    "lucide-react": "^0.383.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "read-excel-file": "^9.3.12"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "vite": "^5.4.8"
+  }
+}

@@ -1,0 +1,47 @@
+name: Desplegar a producción
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: api/package-lock.json }
+
+      - name: Instalar
+        working-directory: api
+        run: npm ci
+
+      - name: Generar cliente Prisma
+        working-directory: api
+        run: npx prisma generate
+
+      # Que compile es el mínimo. Si algo va a fallar, que falle aquí y no en
+      # el servidor con la aplicación abajo.
+      - name: Comprobar tipos
+        working-directory: api
+        run: npx tsc --noEmit
+
+      - name: Compilar frontend
+        working-directory: web
+        run: npm ci && npm run build
+
+  desplegar:
+    needs: verificar
+    runs-on: ubuntu-latest
+    environment: produccion
+    steps:
+      - name: Desplegar por SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SERVIDOR_HOST }}
+          username: ${{ secrets.SERVIDOR_USUARIO }}
+          key: ${{ secrets.SERVIDOR_SSH_KEY }}
+          script: |
+            cd /opt/enguardia
+            ./deploy/desplegar.sh

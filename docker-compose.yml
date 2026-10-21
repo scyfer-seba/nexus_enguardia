@@ -1,0 +1,71 @@
+# Infraestructura local de ENGUARDIA: base de datos, colas y almacenamiento.
+# Levanta solo servicios; la API y el frontend corren en tu máquina con pnpm,
+# que es más cómodo para desarrollar (recarga en caliente, depurador, logs).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: eg-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: eg_owner
+      POSTGRES_PASSWORD: eg_owner
+      POSTGRES_DB: enguardia
+      # Debe coincidir con la contraseña de enguardia_app en DATABASE_URL
+      # (api/.env.example). En desarrollo se deja el valor de siempre.
+      POSTGRES_APP_PASSWORD: enguardia_app
+    # Solo accesible desde esta máquina (la API corre en el host). Evita que
+    # cualquiera en la red local se conecte a Postgres con las claves de demo.
+    ports: ['127.0.0.1:5432:5432']
+    volumes:
+      - eg-pg:/var/lib/postgresql/data
+      # Crea el rol de aplicación y las extensiones antes de la primera migración.
+      - ./db/00-roles.sql:/docker-entrypoint-initdb.d/00-roles.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U eg_owner -d enguardia']
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: eg-redis
+    restart: unless-stopped
+    ports: ['127.0.0.1:6379:6379']
+    command: redis-server --save '' --appendonly no
+
+  minio:
+    image: minio/minio:latest
+    container_name: eg-minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: enguardia
+      MINIO_ROOT_PASSWORD: enguardia123
+      # El navegador sube los archivos directo al bucket con una URL firmada,
+      # así que MinIO debe aceptar peticiones desde el origen del frontend.
+      MINIO_API_CORS_ALLOW_ORIGIN: "http://localhost:5173,http://localhost:3000"
+    command: server /data --console-address ':9001'
+    ports:
+      - '127.0.0.1:9000:9000'   # API S3
+      - '127.0.0.1:9001:9001'   # Consola web
+    volumes:
+      - eg-minio:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      retries: 10
+
+  # Crea el bucket privado una sola vez y termina.
+  minio-init:
+    image: minio/mc:latest
+    depends_on: { minio: { condition: service_started } }
+    entrypoint: >
+      /bin/sh -c "
+      until mc alias set eg http://minio:9000 enguardia enguardia123; do sleep 1; done;
+      mc mb --ignore-existing eg/enguardia-documentos;
+      mc anonymous set none eg/enguardia-documentos;
+      echo 'Bucket listo';
+      "
+
+volumes:
+  eg-pg:
+  eg-minio:

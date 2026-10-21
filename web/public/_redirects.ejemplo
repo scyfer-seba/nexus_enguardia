@@ -1,0 +1,11 @@
+# Renombra este archivo a `_redirects` (sin extensión) antes de desplegar en
+# Cloudflare Pages, y cambia la dirección por la de TU API.
+#
+# El código 200 hace que Pages actúe de proxy en vez de redirigir: el
+# navegador sigue viendo su propio dominio, y por eso la cookie de sesión
+# funciona. Con un 301 o 302 la cookie se perdería en cada petición.
+#
+# Solo lo lee Cloudflare Pages. En la instalación de oficina, y en un servidor
+# propio, esta ruta la resuelve Caddy y el archivo se ignora.
+
+/api/*  https://TU-API.onrender.com/:splat  200

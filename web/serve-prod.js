@@ -1,0 +1,87 @@
+// Servidor estático de producción para el build de Vite (web/dist).
+//
+// Reemplaza a `vite` (servidor de desarrollo) para tráfico real sostenido:
+// sirve los archivos ya compilados y minificados en vez de recompilar al
+// vuelo en cada request. Mantiene el mismo contrato que tenía el proxy de
+// Vite (mismo puerto, mismas rutas /api y /enguardia-documentos) para que
+// nada más en la plataforma tenga que cambiar (S3_ENDPOINT_PUBLICO, CORS,
+// bookmarks de los usuarios, firewall).
+import express from 'express';
+import { createProxyMiddleware } from 'http-proxy-middleware';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DIST = path.join(__dirname, 'dist');
+const PUERTO = Number(process.env.WEB_PORT ?? 8000);
+
+const app = express();
+app.disable('x-powered-by');
+
+// El frontend llama a /api/... — se reenvía a la API. `changeOrigin:true`
+// porque la API no depende del Host para nada (a diferencia de MinIO).
+// Reenvía la IP real del cliente: sin esto todo llegaría como 127.0.0.1 y el
+// freno de login por IP y la bitácora perderían sentido.
+app.use(
+  '/api',
+  createProxyMiddleware({
+    target: 'http://localhost:3000',
+    changeOrigin: true,
+    pathRewrite: { '^/api': '' },
+    proxyTimeout: 35_000,
+    timeout: 35_000,
+    on: {
+      proxyReq: (proxyReq, req) => {
+        const ip = req.socket?.remoteAddress;
+        if (ip) proxyReq.setHeader('x-forwarded-for', ip);
+      },
+    },
+  }),
+);
+
+// Archivos subidos/descargados con URL firmada directo al almacén. Se
+// reenvía por el mismo origen para no exponer MinIO ni configurar CORS.
+// `changeOrigin:false` conserva el Host, que es parte de la firma S3: la API
+// firma con S3_ENDPOINT_PUBLICO = este mismo origen (no toca al migrar).
+//
+// OJO: mapeado con `pathFilter` (no `app.use('/enguardia-documentos', ...)`).
+// Express recorta el prefijo del mount ANTES de que la libería lo vea, y acá
+// MinIO en `forcePathStyle` necesita el prefijo como primer segmento (es el
+// nombre del bucket): recortarlo hace que MinIO lea el tenantId como si
+// fuera el bucket y la firma no calza nunca (403 SignatureDoesNotMatch).
+app.use(
+  createProxyMiddleware({
+    pathFilter: '/enguardia-documentos',
+    target: 'http://localhost:9000',
+    changeOrigin: false,
+    proxyTimeout: 60_000,
+    timeout: 60_000,
+  }),
+);
+
+// Estáticos del build: los archivos con hash en el nombre (JS/CSS de Vite)
+// se cachean fuerte porque cambian de nombre si cambia el contenido;
+// index.html nunca se cachea, para que un despliegue nuevo se vea al
+// recargar sin tener que purgar caché a mano.
+app.use(
+  express.static(DIST, {
+    index: false,
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('index.html')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      }
+    },
+  }),
+);
+
+// SPA: cualquier ruta que no sea un archivo ni /api/enguardia-documentos cae
+// en index.html (por si en algún momento se navega directo a una URL interna).
+app.get('*', (req, res) => {
+  res.sendFile(path.join(DIST, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } });
+});
+
+app.listen(PUERTO, '0.0.0.0', () => {
+  console.log(`web ENGUARDIA (producción) escuchando en http://0.0.0.0:${PUERTO}`);
+});

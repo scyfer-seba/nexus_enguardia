@@ -1,0 +1,645 @@
+// ENGUARDIA SPA — Esquema de datos
+// ---------------------------------------------------------------------------
+// Reglas que gobiernan este esquema:
+//   1. Toda tabla de negocio lleva `tenantId`. El aislamiento real lo aplica
+//      PostgreSQL con Row Level Security (ver migrations/…/migration.sql),
+//      no el código de aplicación: un WHERE olvidado no puede filtrar datos.
+//   2. El estado de un documento (vigente / por vencer / vencido) NO se
+//      almacena. Se deriva de `fechaVencimiento` en la vista v_documento_estado.
+//   3. Los archivos no se sobrescriben: cada carga crea una DocumentoVersion.
+//   4. Nada se borra físicamente. `deletedAt` + bitácora, porque la
+//      documentación laboral debe conservarse tras el finiquito.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions", "views"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  // Conexión de la aplicación: rol enguardia_app, SIN privilegio BYPASSRLS.
+  url        = env("DATABASE_URL")
+  // Conexión de migraciones y semillas: rol propietario.
+  directUrl  = env("DIRECT_URL")
+  extensions = [pg_trgm, unaccent, pgcrypto]
+}
+
+// ─── Tenancy y acceso ──────────────────────────────────────────────────────
+
+model Tenant {
+  id        String   @id @default(uuid()) @db.Uuid
+  nombre    String
+  rut       String   @unique
+  logoUrl   String?
+  config    Json     @default("{}")
+  activo    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  usuarios      Usuario[]
+  trabajadores  Trabajador[]
+  instalaciones Instalacion[]
+  cargos        Cargo[]
+  roles         Rol[]
+  tiposDocumento TipoDocumento[]
+  documentos    Documento[]
+
+  // ─── Guardia Core ────────────────────────────────────────────────────────
+  procesosSgi         ProcesoSgi[]
+  documentosSgi       DocumentoSgi[]
+  auditorias          Auditoria[]
+  reglasLegales       ReglaLegal[]
+  plantillas          Plantilla[]
+  documentosGenerados GeneratedDocument[]
+  lotesLiquidacion    LoteLiquidacion[]
+  archivosLiquidacion ArchivoLiquidacion[]
+  pronexoItems        PronexoItem[]
+
+  @@map("tenants")
+}
+
+model Usuario {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  email         String
+  passwordHash  String // Argon2id — nunca bcrypt heredado
+  nombre        String
+  rolId         String    @db.Uuid
+  activo        Boolean   @default(true)
+  intentosFallidos Int    @default(0)
+  bloqueadoHasta   DateTime?
+  ultimoAcceso  DateTime?
+  createdAt     DateTime  @default(now())
+  deletedAt     DateTime?
+
+  tenant             Tenant       @relation(fields: [tenantId], references: [id])
+  rol                Rol          @relation(fields: [rolId], references: [id])
+  documentosACargo   Documento[]  @relation("responsable")
+  versionesSubidas   DocumentoVersion[]
+
+  @@unique([tenantId, email])
+  @@index([tenantId, activo])
+  @@map("usuarios")
+}
+
+model Rol {
+  id       String  @id @default(uuid()) @db.Uuid
+  tenantId String  @db.Uuid
+  nombre   String
+  descripcion String?
+  /// Los roles de sistema (Administrador) no se pueden editar ni eliminar.
+  sistema  Boolean @default(false)
+
+  tenant   Tenant       @relation(fields: [tenantId], references: [id])
+  usuarios Usuario[]
+  permisos RolPermiso[]
+
+  @@unique([tenantId, nombre])
+  @@map("roles")
+}
+
+/// Catálogo global e inmutable de permisos. No lleva tenantId: las claves
+/// son las mismas para todos y así el guard del backend puede compararlas
+/// contra una constante tipada compartida con el frontend.
+model Permiso {
+  id     String @id @default(uuid()) @db.Uuid
+  clave  String @unique // personal.ver, doc.subir, adm.roles…
+  grupo  String
+  nombre String
+
+  roles RolPermiso[]
+
+  @@map("permisos")
+}
+
+model RolPermiso {
+  rolId     String @db.Uuid
+  permisoId String @db.Uuid
+
+  rol     Rol     @relation(fields: [rolId], references: [id], onDelete: Cascade)
+  permiso Permiso @relation(fields: [permisoId], references: [id], onDelete: Cascade)
+
+  @@id([rolId, permisoId])
+  @@map("rol_permisos")
+}
+
+// ─── Organización ──────────────────────────────────────────────────────────
+
+model Instalacion {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  nombre    String
+  cliente   String?
+  direccion String?
+  comuna    String?
+  turnos    String? // 24/7, Diurno, Nocturno
+  /// Oficina administrativa / central de la empresa (no es un punto de servicio
+  /// a cliente): sin campo "Cliente", sin régimen de turnos, y destacada en la
+  /// interfaz. Columna añadida por ALTER, no por db push.
+  administrativa Boolean @default(false)
+  activa    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  deletedAt DateTime?
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id])
+  trabajadores Trabajador[]
+
+  @@unique([tenantId, nombre])
+  @@index([tenantId, activa])
+  @@map("instalaciones")
+}
+
+model Cargo {
+  id          String  @id @default(uuid()) @db.Uuid
+  tenantId    String  @db.Uuid
+  nombre      String
+  familia     String?
+  requiereOs10 Boolean @default(false)
+  /// RETIRADO de la interfaz: "Renta base" ya no se muestra ni se edita. La
+  /// columna queda por compatibilidad; no se lee ni se escribe.
+  rentaBase   Int?
+  /// Tipos de documento obligatorios para ejercer el cargo. Alimenta el
+  /// informe "trabajadores sin documentación completa".
+  tiposObligatorios String[] @default([])
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id])
+  trabajadores Trabajador[]
+
+  @@unique([tenantId, nombre])
+  @@map("cargos")
+}
+
+// ─── Personal ──────────────────────────────────────────────────────────────
+
+enum EstadoTrabajador {
+  ACTIVO
+  LICENCIA
+  SUSPENDIDO
+  FINIQUITADO
+}
+
+model Trabajador {
+  id             String           @id @default(uuid()) @db.Uuid
+  tenantId       String           @db.Uuid
+  /// Normalizado sin puntos y con guion (12345678-9). El dígito verificador
+  /// se valida en el dominio antes de persistir.
+  rut            String
+  nombres        String
+  apellidos      String
+  fechaNacimiento DateTime?       @db.Date
+  direccion      String?
+  comuna         String?
+  email          String?
+  telefono       String?
+
+  afp            String?
+  salud          String?
+  banco          String?
+  tipoCuenta     String?
+  /// Dato sensible: cifrado a nivel de columna (pgcrypto) y expuesto solo
+  /// con el permiso personal.bancario. Cada lectura queda en bitácora.
+  cuentaBancaria String?
+
+  cargoId        String?          @db.Uuid
+  instalacionId  String?          @db.Uuid
+  supervisorId   String?          @db.Uuid
+  fechaIngreso   DateTime         @db.Date
+  fechaTermino   DateTime?        @db.Date
+  estado         EstadoTrabajador @default(ACTIVO)
+  fotoUrl        String?
+  observaciones  String?
+
+  // NOTA: la columna `busqueda` (tsvector generado) la crea y la mantiene
+  // migration.sql. No se declara aquí a propósito: Prisma la crearía como
+  // columna normal y el buscador global dejaría de indexar.
+
+  creadoPorId    String?          @db.Uuid
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  deletedAt      DateTime?
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id])
+  cargo        Cargo?       @relation(fields: [cargoId], references: [id])
+  instalacion  Instalacion? @relation(fields: [instalacionId], references: [id])
+  supervisor   Trabajador?  @relation("supervision", fields: [supervisorId], references: [id])
+  supervisados Trabajador[] @relation("supervision")
+  documentos   Documento[]
+
+  @@unique([tenantId, rut])
+  @@index([tenantId, instalacionId, estado])
+  @@index([tenantId, apellidos])
+  @@map("trabajadores")
+}
+
+// ─── Gestión documental ────────────────────────────────────────────────────
+
+model TipoDocumento {
+  id                 String  @id @default(uuid()) @db.Uuid
+  tenantId           String  @db.Uuid
+  clave              String // os10, contrato, reentrena…
+  nombre             String
+  categoria          String
+  requiereVencimiento Boolean @default(true)
+  obligatorio        Boolean @default(false)
+  /// Días de anticipación del aviso: [60, 30, 15, 7, 1]. Configurable por tipo.
+  /// El default de columna en la BASE sigue siendo [30,15,7,1] (no se migró);
+  /// da igual porque la app siempre envía el valor explícito (Zod lo rellena).
+  diasAlerta         Int[]   @default([60, 30, 15, 7, 1])
+  critico            Boolean @default(false)
+  activo             Boolean @default(true)
+  /// "Renovable": el tipo lleva vencimiento y avisos, pero la fecha NO es
+  /// obligatoria al cargarlo (un contrato indefinido que luego un anexo acota).
+  /// Con `requiereVencimiento=true` + esto, la fecha es opcional.
+  vencimientoOpcional Boolean @default(false)
+  /// IDs de instalaciones que EXIGEN este tipo a todo trabajador asignado a
+  /// ellas, además de lo que pida el cargo. Vacío = ninguna instalación lo
+  /// pide por sí misma. Columna añadida por ALTER (ver sql/), no por db push.
+  instalacionesSolicitan String[] @default([])
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id])
+  documentos Documento[]
+
+  @@unique([tenantId, clave])
+  @@map("tipos_documento")
+}
+
+model Documento {
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @db.Uuid
+  trabajadorId    String    @db.Uuid
+  tipoDocumentoId String    @db.Uuid
+  nombre          String
+  fechaEmision    DateTime? @db.Date
+  /// Única fuente de verdad del estado. NULL = documento permanente.
+  fechaVencimiento DateTime? @db.Date
+  responsableId   String?   @db.Uuid
+  versionActual   Int       @default(1)
+  favorito        Boolean   @default(false)
+  /// Campos personalizados por tenant sin migrar el esquema.
+  metadatos       Json      @default("{}")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  tenant      Tenant             @relation(fields: [tenantId], references: [id])
+  trabajador  Trabajador         @relation(fields: [trabajadorId], references: [id])
+  tipo        TipoDocumento      @relation(fields: [tipoDocumentoId], references: [id])
+  responsable Usuario?           @relation("responsable", fields: [responsableId], references: [id])
+  versiones   DocumentoVersion[]
+  comentarios ComentarioDocumento[]
+  alertas     Alerta[]
+
+  @@index([tenantId, fechaVencimiento]) // consulta que domina el dashboard
+  @@index([tenantId, trabajadorId])
+  @@index([tenantId, tipoDocumentoId])
+  @@map("documentos")
+}
+
+/// Inmutable. Nunca se actualiza una fila: solo se inserta la siguiente versión.
+model DocumentoVersion {
+  id          String   @id @default(uuid()) @db.Uuid
+  documentoId String   @db.Uuid
+  version     Int
+  storageKey  String // clave en S3; el archivo jamás se sirve directo
+  mime        String
+  tamanoBytes Int
+  hashSha256  String // detecta cargas duplicadas y prueba integridad
+  nota        String?
+  subidoPorId String?  @db.Uuid
+  subidoAt    DateTime @default(now())
+
+  documento Documento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+  subidoPor Usuario?  @relation(fields: [subidoPorId], references: [id])
+
+  @@unique([documentoId, version])
+  @@map("documento_versiones")
+}
+
+model ComentarioDocumento {
+  id          String   @id @default(uuid()) @db.Uuid
+  documentoId String   @db.Uuid
+  autorId     String   @db.Uuid
+  texto       String
+  createdAt   DateTime @default(now())
+
+  documento Documento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+
+  @@index([documentoId, createdAt])
+  @@map("comentarios_documento")
+}
+
+// ─── Alertas ───────────────────────────────────────────────────────────────
+
+enum EstadoAlerta {
+  PENDIENTE
+  ENVIADA
+  DESCARTADA
+}
+
+/// Una fila por (documento, díasAntes). El índice único la vuelve idempotente:
+/// si el worker corre dos veces el mismo día, no duplica avisos.
+model Alerta {
+  id          String       @id @default(uuid()) @db.Uuid
+  tenantId    String       @db.Uuid
+  documentoId String       @db.Uuid
+  diasAntes   Int
+  fechaObjetivo DateTime   @db.Date
+  estado      EstadoAlerta @default(PENDIENTE)
+  enviadaAt   DateTime?
+  createdAt   DateTime     @default(now())
+
+  documento Documento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+
+  @@unique([documentoId, diasAntes, fechaObjetivo])
+  @@index([tenantId, estado, fechaObjetivo])
+  @@map("alertas")
+}
+
+// ─── Auditoría ─────────────────────────────────────────────────────────────
+
+/// Particionada por mes en la migración SQL. Solo INSERT: ni la aplicación
+/// ni el rol de base de datos tienen permiso de UPDATE o DELETE aquí.
+model Bitacora {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  usuarioId    String?  @db.Uuid
+  accion       String // documento.version.creada, personal.actualizado…
+  entidad      String
+  entidadId    String?  @db.Uuid
+  datosAntes   Json?
+  datosDespues Json?
+  ip           String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, entidad, entidadId])
+  @@map("bitacora")
+}
+
+// ═══ Guardia Core ══════════════════════════════════════════════════════════
+// Seis módulos de cumplimiento montados sobre la misma plataforma. Cada tabla
+// de negocio lleva `tenantId` y su política RLS vive en prisma/sql/02-modulos.sql,
+// igual que el resto del esquema. El estado que se puede derivar no se guarda:
+// el de un DocumentoSgi es una máquina de estados explícita (transiciones
+// legales en el dominio), pero el de un requisito de auditoría se calcula
+// siempre a partir de sus documentos (ver auditorias/domain/preparacion.ts).
+
+// ─── 1. Sistema de gestión (SGI) ──────────────────────────────────────────
+
+model ProcesoSgi {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  codigo   String
+  nombre   String
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id])
+  docs   DocumentoSgi[]
+
+  @@unique([tenantId, codigo])
+  @@map("procesos_sgi")
+}
+
+model DocumentoSgi {
+  id                 String    @id @default(uuid()) @db.Uuid
+  tenantId           String    @db.Uuid
+  /// Prefijo por tipo + proceso + correlativo de 3 dígitos: PR-SEG-001.
+  codigo             String
+  version            String
+  /// BORRADOR | EN_REVISION | APROBADO | VIGENTE | PROXIMO_A_REVISION | OBSOLETO | NO_CONFORME
+  estado             String
+  tipo               String
+  titulo             String
+  procesoId          String    @db.Uuid
+  /// Quien elabora no puede aprobar: la segregación de funciones la hace
+  /// cumplir la entidad de dominio, no la base.
+  elaboradoPorId     String?   @db.Uuid
+  revisadoPorId      String?   @db.Uuid
+  aprobadoPorId      String?   @db.Uuid
+  fechaAprobacion    DateTime?
+  fechaRevision      DateTime?
+  cicloRevisionMeses Int       @default(12)
+  referenciaLegal    String?
+  /// Un archivo adjunto por documento (PDF o Word). Subir de nuevo lo reemplaza.
+  objectKeyArchivo   String?
+  nombreArchivo      String?
+  mimeArchivo        String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  tenant       Tenant                        @relation(fields: [tenantId], references: [id])
+  proceso      ProcesoSgi                    @relation(fields: [procesoId], references: [id])
+  enRequisitos RequisitoAuditoriaDocumento[]
+
+  @@unique([tenantId, codigo, version])
+  @@index([tenantId, estado])
+  @@index([tenantId, fechaRevision])
+  @@map("documentos_sgi")
+}
+
+// ─── 2. Auditorías ────────────────────────────────────────────────────────
+
+model Auditoria {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  codigo        String
+  nombre        String
+  tipo          String
+  fecha         DateTime
+  responsableId String   @db.Uuid
+  lugar         String?
+  alcance       String?
+  cerrada       Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  tenant     Tenant               @relation(fields: [tenantId], references: [id])
+  requisitos RequisitoAuditoria[]
+
+  @@unique([tenantId, codigo])
+  @@index([tenantId, cerrada, fecha])
+  @@map("auditorias")
+}
+
+model RequisitoAuditoria {
+  id                  String  @id @default(uuid()) @db.Uuid
+  auditoriaId         String  @db.Uuid
+  nombre              String
+  criticidad          Int     @default(1)
+  /// null | COMPLETADO | EN_PROCESO | NO_APLICA. El estado EFECTIVO se calcula:
+  /// un COMPLETADO manual se degrada a NO_CONFORME si su evidencia no sirve.
+  estadoManual        String?
+  documentosEsperados Int     @default(1)
+
+  auditoria  Auditoria                     @relation(fields: [auditoriaId], references: [id], onDelete: Cascade)
+  documentos RequisitoAuditoriaDocumento[]
+
+  @@index([auditoriaId])
+  @@map("requisitos_auditoria")
+}
+
+/// Tabla puente: sin tenantId, hereda el aislamiento de sus padres vía RLS EXISTS.
+model RequisitoAuditoriaDocumento {
+  requisitoId    String @db.Uuid
+  documentoSgiId String @db.Uuid
+
+  requisito RequisitoAuditoria @relation(fields: [requisitoId], references: [id], onDelete: Cascade)
+  documento DocumentoSgi       @relation(fields: [documentoSgiId], references: [id])
+
+  @@id([requisitoId, documentoSgiId])
+  @@map("requisito_auditoria_documentos")
+}
+
+// ─── 3. Motor legal ───────────────────────────────────────────────────────
+
+/// Ningún valor normativo vive en el código: vive aquí, fechado. El código
+/// solo sabe RESOLVER qué fila aplica a una fecha.
+model ReglaLegal {
+  id String @id @default(uuid()) @db.Uuid
+  /// null = regla del sistema, común a todos los tenants. Un uuid = regla propia
+  /// del tenant, que gana sobre la del sistema para el mismo código y fecha.
+  tenantId        String?   @db.Uuid
+  codigo          String
+  valor           Json
+  vigenteDesde    DateTime
+  vigenteHasta    DateTime?
+  /// Mientras sea true, resolverRegla devuelve REGLA_SIN_APROBAR: la asesoría
+  /// jurídica todavía no la validó.
+  requiereRevision Boolean  @default(true)
+  aprobadaPorId   String?   @db.Uuid
+  aprobadaEn      DateTime?
+  referenciaLegal String?
+  createdAt       DateTime  @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+
+  @@index([codigo, vigenteDesde])
+  @@index([tenantId, codigo])
+  @@map("reglas_legales")
+}
+
+// ─── 4. Generador documental ──────────────────────────────────────────────
+
+model Plantilla {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  codigo    String
+  nombre    String
+  tipoDocId String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  tenant    Tenant             @relation(fields: [tenantId], references: [id])
+  versiones PlantillaVersion[]
+
+  @@unique([tenantId, codigo])
+  @@map("plantillas")
+}
+
+model PlantillaVersion {
+  id            String    @id @default(uuid()) @db.Uuid
+  plantillaId   String    @db.Uuid
+  version       Int
+  /// BORRADOR | EN_REVISION | APROBADA | VIGENTE | OBSOLETA
+  estado        String
+  objectKeyDocx String
+  /// Metadatos de las variables declaradas: [{ clave, origen, obligatorio,
+  /// requiereRevisionHumana }]. `origen: 'sistema'` no se le pide al usuario.
+  variables     Json      @default("[]")
+  aprobadaPorId String?   @db.Uuid
+  aprobadaEn    DateTime?
+  createdAt     DateTime  @default(now())
+
+  plantilla Plantilla @relation(fields: [plantillaId], references: [id], onDelete: Cascade)
+
+  @@unique([plantillaId, version])
+  @@map("plantilla_versiones")
+}
+
+/// Un documento emitido congela la versión de plantilla, los valores usados y
+/// qué versión de cada regla legal se resolvió. Cambiar la plantilla después
+/// nunca altera un documento ya emitido.
+model GeneratedDocument {
+  id                String    @id @default(uuid()) @db.Uuid
+  tenantId          String    @db.Uuid
+  templateVersionId String    @db.Uuid
+  trabajadorId      String    @db.Uuid
+  datosUsados       Json
+  reglasAplicadas   Json
+  estado            String    @default("BORRADOR")
+  objectKeyDocx     String?
+  objectKeyPdf      String?
+  emitidoEn         DateTime?
+  emitidoPorId      String?   @db.Uuid
+  createdAt         DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, trabajadorId])
+  @@map("documentos_generados")
+}
+
+// ─── Liquidaciones de sueldo ───────────────────────────────────────────────
+// Independiente de `documentos`/`Trabajador`: es un archivo por lote (p.ej.
+// "LIQUIDACIONES ABRIL 2026"), sin asignar a un trabajador puntual. Ver
+// GUARDIA-CORE.md.
+
+model LoteLiquidacion {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  nombre      String
+  creadoPorId String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  deletedAt   DateTime?
+
+  tenant   Tenant               @relation(fields: [tenantId], references: [id])
+  archivos ArchivoLiquidacion[]
+
+  // Únicos por nombre solo entre los ACTIVOS: un índice único simple con
+  // `deletedAt` en la clave no sirve (NULL no es igual a NULL, así que
+  // permitiría duplicados activos), y Prisma no declara índices parciales en
+  // el schema. El único de verdad es un índice parcial creado a mano —ver
+  // `prisma/sql/03-liquidaciones.sql`— `WHERE "deletedAt" IS NULL`. Este
+  // `@@index` es solo para que la consulta por nombre use índice.
+  @@index([tenantId, nombre])
+  @@index([tenantId, deletedAt])
+  @@map("lotes_liquidacion")
+}
+
+// Pronexo es una lista de trabajo independiente: no se enlaza a Trabajador ni
+// a Documento (ver PRONEXO.md). `persona` y `documento` son texto libre que
+// RR.HH./Prevención cargan a mano, no referencias al resto de la plataforma.
+model PronexoItem {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  persona       String
+  documento     String
+  categoria     String
+  estado        String    @default("PENDIENTE")
+  fechaLimite   DateTime? @db.Date
+  observacion   String?
+  creadoPorId   String?   @db.Uuid
+  createdAt     DateTime  @default(now())
+  actualizadoAt DateTime  @default(now()) @updatedAt
+  deletedAt     DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, deletedAt, estado])
+  @@map("pronexo_items")
+}
+
+model ArchivoLiquidacion {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  loteId        String   @db.Uuid
+  nombreArchivo String
+  mimeArchivo   String
+  pesoBytes     Int
+  objectKey     String
+  subidoPorId   String?  @db.Uuid
+  createdAt     DateTime @default(now())
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id])
+  lote   LoteLiquidacion @relation(fields: [loteId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, loteId])
+  @@map("archivos_liquidacion")
+}

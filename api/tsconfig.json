@@ -1,0 +1,23 @@
+// IMPORTANTE: NestJS resuelve las dependencias del constructor leyendo los
+// metadatos que emite `emitDecoratorMetadata`. Transpiladores basados en
+// esbuild (tsx, swc sin configurar) NO los emiten: la aplicación arranca pero
+// todas las inyecciones llegan como `undefined`. Por eso los scripts usan
+// `nest start`, que compila con tsc.
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "lib": ["ES2022"],
+    "outDir": "dist",
+    "rootDir": ".",
+    "strict": true,
+    "strictPropertyInitialization": false,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true
+  },
+  "include": ["src/**/*.ts", "packages/**/*.ts", "prisma/**/*.ts"]
+}

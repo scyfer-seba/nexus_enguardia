@@ -1,0 +1,43 @@
+import {
+  CallHandler,
+  ExecutionContext,
+  Injectable,
+  NestInterceptor,
+  RequestTimeoutException,
+} from '@nestjs/common';
+import { Observable, TimeoutError, throwError } from 'rxjs';
+import { catchError, timeout } from 'rxjs/operators';
+
+/**
+ * Corta cualquier petición que no responda en LIMITE_MS. Sin esto, una llamada
+ * a MinIO o a Postgres que se cuelga deja la conexión del cliente abierta para
+ * siempre y va consumiendo el pool: unas pocas y la API deja de responder.
+ *
+ * El `$transaction` de Prisma ya aborta a los 20 s; este techo cubre todo lo
+ * demás (S3, trabajo en memoria) y devuelve un 408 legible en vez de un
+ * navegador esperando indefinidamente.
+ *
+ * No afecta a las descargas en streaming (ZIP, CSV): ahí `next.handle()`
+ * resuelve enseguida con el stream y el volcado ocurre después.
+ */
+const LIMITE_MS = 30_000;
+
+@Injectable()
+export class TimeoutInterceptor implements NestInterceptor {
+  intercept(_ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
+    return next.handle().pipe(
+      timeout(LIMITE_MS),
+      catchError((err) =>
+        err instanceof TimeoutError
+          ? throwError(
+              () =>
+                new RequestTimeoutException({
+                  code: 'tiempo_agotado',
+                  detail: 'La operación tardó demasiado. Vuelve a intentarlo en unos segundos.',
+                }),
+            )
+          : throwError(() => err),
+      ),
+    );
+  }
+}

@@ -1,0 +1,140 @@
+# Producción en un solo servidor.
+#
+# Diferencias clave con el compose de desarrollo:
+#   · Ningún servicio de datos publica puertos al exterior. Postgres, Redis y
+#     MinIO solo son alcanzables desde la red interna de Docker. La única
+#     puerta de entrada es Caddy (80/443).
+#   · Todo lleva límites de memoria y política de reinicio.
+#   · Las credenciales vienen de .env.production, nunca del archivo.
+
+name: enguardia
+
+services:
+  caddy:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    restart: unless-stopped
+    environment:
+      DOMINIO: ${DOMINIO}
+      DOMINIO_ARCHIVOS: ${DOMINIO_ARCHIVOS}
+    ports: ['80:80', '443:443']
+    volumes:
+      - caddy-data:/data          # certificados: NO borrar, se pierde el TLS
+      - caddy-config:/config
+      - caddy-logs:/var/log/caddy
+    depends_on: [api]
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    restart: unless-stopped
+    env_file: [.env.production]
+    environment: &credenciales_compuestas
+      # `env_file:` inyecta .env.production tal cual, SIN interpretar ${...}
+      # que haya dentro de él — por eso las URLs que combinan varios secretos
+      # se arman aquí, al nivel del propio docker-compose.yml, que es el
+      # único lugar donde ${POSTGRES_PASSWORD} y compañía se resuelven de
+      # verdad. Requiere invocar `docker compose` con
+      # `--env-file .env.production` (ver GUIA-DESPLIEGUE.md).
+      DATABASE_URL: postgresql://enguardia_app:${APP_PASSWORD}@postgres:5432/enguardia?schema=public&connection_limit=20
+      DIRECT_URL: postgresql://eg_owner:${POSTGRES_PASSWORD}@postgres:5432/enguardia?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      AWS_ACCESS_KEY_ID: ${S3_USER}
+      AWS_SECRET_ACCESS_KEY: ${S3_PASSWORD}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    deploy:
+      resources:
+        limits: { memory: 1g }
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    restart: unless-stopped
+    command: ['node', 'dist/src/worker.js']
+    env_file: [.env.production]
+    # Mismas credenciales compuestas que la API: se define una sola vez
+    # arriba (ancla YAML &credenciales_compuestas) y se reutiliza aquí, para
+    # que no puedan divergir entre los dos servicios que hablan con la misma
+    # base y el mismo almacén.
+    environment: *credenciales_compuestas
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    deploy:
+      resources:
+        limits: { memory: 768m }
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: eg_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: enguardia
+      # Mismo valor que la contraseña de enguardia_app dentro de DATABASE_URL.
+      POSTGRES_APP_PASSWORD: ${APP_PASSWORD:?define APP_PASSWORD en .env.production}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ../db/00-roles.sql:/docker-entrypoint-initdb.d/00-roles.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U eg_owner -d enguardia']
+      interval: 10s
+      retries: 5
+    # Ajustes para un servidor de 8 GB. Con más memoria, sube shared_buffers
+    # a 1/4 de la RAM y effective_cache_size a 3/4.
+    command: >
+      postgres
+      -c shared_buffers=2GB
+      -c effective_cache_size=6GB
+      -c work_mem=16MB
+      -c maintenance_work_mem=256MB
+      -c max_connections=100
+      -c log_min_duration_statement=500
+    deploy:
+      resources:
+        limits: { memory: 3g }
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD} --maxmemory 256mb --maxmemory-policy noeviction
+    volumes: [redis-data:/data]
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${S3_USER}
+      MINIO_ROOT_PASSWORD: ${S3_PASSWORD}
+      # URL pública para que las descargas firmadas apunten al dominio real
+      # y no a un host interno inalcanzable desde el navegador.
+      MINIO_BROWSER_REDIRECT_URL: https://${DOMINIO_ARCHIVOS}
+    command: server /data
+    volumes: [minio-data:/data]
+    deploy:
+      resources:
+        limits: { memory: 1g }
+
+  # Respaldo diario: corre, escribe y termina. Lo dispara el cron del host.
+  backup:
+    image: postgres:16-alpine
+    profiles: [manual]
+    env_file: [.env.production]
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - backups:/respaldos
+    entrypoint: ['/bin/sh', '/backup.sh']
+
+volumes:
+  pg-data:
+  redis-data:
+  minio-data:
+  caddy-data:
+  caddy-config:
+  caddy-logs:
+  backups:

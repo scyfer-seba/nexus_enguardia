@@ -1,0 +1,26 @@
+# Sin este archivo, `COPY api/ ./` y `COPY web/ ./` en los Dockerfile copian
+# TAMBIÉN lo que haya en el filesystem del host dentro de esas carpetas —
+# incluida node_modules.
+#
+# Es exactamente lo que rompía el despliegue en Windows: `npm install`
+# corrido en el host (necesario para preparar la base de datos con Prisma)
+# deja un `node_modules/.prisma/client` con el motor de consultas compilado
+# para la plataforma del host. El build de Docker instala primero, dentro
+# del contenedor, la versión correcta para Linux — pero el `COPY api/ ./`
+# que viene después, sin este archivo, la sobrescribe con la del host. El
+# contenedor arranca con un binario para el sistema operativo equivocado y
+# entra en un bucle de reinicio con "Prisma Client could not locate the
+# Query Engine for runtime...".
+
+**/node_modules
+**/dist
+**/build
+**/.git
+**/.env
+**/.env.*
+!**/.env.*.example
+**/*.log
+**/.DS_Store
+**/coverage
+**/.vscode
+**/.idea

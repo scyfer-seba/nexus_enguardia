@@ -1,0 +1,248 @@
+import { Controller, Get, Header, Query, UseGuards } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PermisosGuard, Requiere } from '../../common/rbac/permisos.guard';
+import { PERMISOS } from '../../../packages/domain/documentos.schema';
+import { bitacoraSchema, buscarSchema } from '../../../packages/domain/administracion.schema';
+import { ZodPipe } from '../documentos/interface/zod.pipe';
+import { PrismaService } from '../../common/tenant/prisma.service';
+
+/**
+ * Panel principal, bitacora y buscador global.
+ *
+ * Todo se calcula en PostgreSQL sobre v_documento_estado. Traer 35.000
+ * documentos al servidor para contarlos en JavaScript funcionaria con los
+ * datos de prueba y se caeria con los de un cliente real.
+ */
+@Controller('v1')
+@UseGuards(PermisosGuard)
+export class PanelController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  @Get('panel')
+  @Requiere(PERMISOS.DOC_VER)
+  async panel() {
+    return this.prisma.enTenant(async (tx) => {
+      const [estados, tramos, cumplimiento, dotacion, faltantes] = await Promise.all([
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT estado, count(*)::int AS n FROM v_documento_estado GROUP BY estado
+        `),
+        // Curva de vencimientos en ocho tramos de quince dias.
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT (dias_restantes / 15)::int AS tramo, count(*)::int AS n
+            FROM v_documento_estado
+           WHERE dias_restantes BETWEEN 0 AND 119
+           GROUP BY 1 ORDER BY 1
+        `),
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT i.id, i.nombre,
+                 count(DISTINCT t.id)::int AS dotacion,
+                 count(v.id)::int AS docs,
+                 count(v.id) FILTER (WHERE v.estado IN ('VENCIDO','VENCE_HOY'))::int AS malos
+            FROM instalaciones i
+            LEFT JOIN trabajadores t ON t."instalacionId" = i.id
+                                    AND t."deletedAt" IS NULL AND t.estado <> 'FINIQUITADO'
+            LEFT JOIN v_documento_estado v ON v."trabajadorId" = t.id
+           WHERE i."deletedAt" IS NULL
+           GROUP BY i.id, i.nombre ORDER BY i.nombre
+        `),
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT count(*) FILTER (WHERE estado = 'ACTIVO')::int       AS activos,
+                 count(*) FILTER (WHERE estado = 'FINIQUITADO')::int  AS finiquitados,
+                 count(*)::int                                        AS total
+            FROM trabajadores WHERE "deletedAt" IS NULL
+        `),
+        // Documentacion obligatoria que directamente NO existe (no vencida:
+        // ausente). Lo exigido a cada trabajador = union de lo que declara su
+        // CARGO (cargos."tiposObligatorios") + los tipos que su INSTALACION
+        // pide (tipos_documento."instalacionesSolicitan" contiene su
+        // instalacionId). `origen` dice cual de los dos lo pide.
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT t.id, t.rut, t.nombres, t.apellidos, t."fechaIngreso",
+                 COALESCE(c.nombre, '—') AS cargo, i.nombre AS instalacion,
+                 req.clave AS falta, req.origen AS origen
+            FROM trabajadores t
+            LEFT JOIN cargos c ON c.id = t."cargoId"
+            LEFT JOIN instalaciones i ON i.id = t."instalacionId"
+            CROSS JOIN LATERAL (
+              SELECT clave, min(origen) AS origen
+                FROM (
+                  SELECT unnest(COALESCE(c."tiposObligatorios", ARRAY[]::text[])) AS clave, 'cargo' AS origen
+                  UNION ALL
+                  SELECT td2.clave, 'instalacion' AS origen
+                    FROM tipos_documento td2
+                   WHERE td2.activo = true
+                     AND t."instalacionId" IS NOT NULL
+                     AND t."instalacionId"::text = ANY(td2."instalacionesSolicitan")
+                ) u
+               GROUP BY clave
+            ) req
+           WHERE t."deletedAt" IS NULL
+             AND t.estado = 'ACTIVO'
+             AND NOT EXISTS (
+               SELECT 1 FROM documentos d
+                 JOIN tipos_documento td ON td.id = d."tipoDocumentoId"
+                WHERE d."trabajadorId" = t.id
+                  AND d."deletedAt" IS NULL
+                  AND td.clave = req.clave
+             )
+           ORDER BY t.apellidos, t.nombres
+           LIMIT 300
+        `),
+      ]);
+
+      const porEstado = Object.fromEntries(estados.map((e) => [e.estado, e.n]));
+      return {
+        estados: porEstado,
+        tramos: Array.from({ length: 8 }, (_, i) => ({
+          desde: i * 15,
+          hasta: i * 15 + 14,
+          n: tramos.find((t) => t.tramo === i)?.n ?? 0,
+        })),
+        cumplimiento: cumplimiento.map((c) => ({
+          ...c,
+          pct: c.docs ? Math.round(((c.docs - c.malos) / c.docs) * 100) : 100,
+        })),
+        dotacion: dotacion[0],
+        faltantes,
+      };
+    });
+  }
+
+  /**
+   * Bitacora con filtros.
+   *
+   * `entidad` es el segundo segmento de la ruta que se audito
+   * ('documentos', 'personal', 'usuarios'...). La pantalla los recibe aqui en
+   * vez de inventarse etiquetas propias: cuando aparezca un modulo nuevo, el
+   * filtro lo incluye solo.
+   */
+  @Get('bitacora')
+  @Requiere(PERMISOS.ADM_BITACORA)
+  async bitacora(@Query(new ZodPipe(bitacoraSchema)) f: any) {
+    return this.prisma.enTenant(async (tx) => {
+      const where: Prisma.Sql[] = [Prisma.sql`TRUE`];
+      if (f.entidad) where.push(Prisma.sql`b.entidad = ${f.entidad}`);
+      if (f.desde) where.push(Prisma.sql`b."createdAt" >= ${f.desde}`);
+      if (f.hasta) where.push(Prisma.sql`b."createdAt" < ${f.hasta}`);
+      if (f.q) {
+        where.push(Prisma.sql`(b.accion ILIKE ${'%' + f.q + '%'} OR u.nombre ILIKE ${'%' + f.q + '%'})`);
+      }
+
+      const [filas, entidades] = await Promise.all([
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT b.id, b."createdAt", b.accion, b.entidad, b."entidadId", b.ip,
+                 b."datosDespues", u.nombre AS usuario
+            FROM bitacora b
+            LEFT JOIN usuarios u ON u.id = b."usuarioId"
+           WHERE ${Prisma.join(where, ' AND ')}
+           ORDER BY b."createdAt" DESC
+           LIMIT ${f.limite}
+        `),
+        // Valores reales de `entidad`, para que los chips no se desalineen
+        // nunca mas con lo que devuelve la API.
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT entidad, count(*)::int AS n
+            FROM bitacora
+           GROUP BY entidad ORDER BY n DESC
+        `),
+      ]);
+
+      return { filas, entidades };
+    });
+  }
+
+  @Get('bitacora/exportar')
+  @Requiere(PERMISOS.ADM_BITACORA)
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="bitacora.csv"')
+  async exportarBitacora(@Query(new ZodPipe(bitacoraSchema)) f: any) {
+    const { filas } = await this.bitacora({ ...f, limite: 500 });
+    const cabecera = ['Fecha', 'Hora', 'Usuario', 'Accion', 'Entidad', 'Id afectado', 'IP'];
+    const lineas = filas.map((b: any) =>
+      [
+        new Date(b.createdAt).toLocaleDateString('es-CL'),
+        new Date(b.createdAt).toLocaleTimeString('es-CL'),
+        b.usuario ?? 'Sistema',
+        b.accion,
+        b.entidad,
+        b.entidadId ?? '',
+        b.ip ?? '',
+      ].map(csv).join(';'),
+    );
+    return '\uFEFF' + [cabecera.join(';'), ...lineas].join('\r\n');
+  }
+
+  /**
+   * Buscador global.
+   *
+   * Los trabajadores se resuelven con el indice `busqueda` (tsvector con
+   * unaccent): "munoz" encuentra "Munoz" y "12345678" encuentra el RUT con
+   * puntos. Documentos e instalaciones usan trigramas, que toleran el error
+   * de tipeo. Antes esto filtraba en memoria sobre lo que ya estuviera
+   * cargado, asi que no encontraba nada fuera de las primeras 500 fichas.
+   */
+  @Get('buscar')
+  @Requiere(PERMISOS.PERSONAL_VER)
+  async buscar(@Query(new ZodPipe(buscarSchema)) f: any) {
+    const patron = `%${f.q}%`;
+    // Se buscan tambien los digitos sueltos: quien escribe un RUT lo hace con
+    // puntos o sin ellos, indistintamente.
+    const soloDigitos = f.q.replace(/[^0-9kK]/g, '');
+    // El patron del RUT se arma FUERA de la plantilla (Prisma.sql no admite
+    // comillas invertidas anidadas). Sin digitos (busqueda por NOMBRE) se
+    // manda null y el WHERE anula esa rama.
+    // Antes iba un byte nulo que Postgres rechaza ('invalid byte sequence for
+    // encoding UTF8: 0x00') y hacia fallar TODA la consulta de busqueda.
+    const patronRut: string | null = soloDigitos ? '%' + soloDigitos + '%' : null;
+
+    return this.prisma.enTenant(async (tx) => {
+      const [trabajadores, documentos, instalaciones, cargos] = await Promise.all([
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT t.id, t.rut, t.nombres, t.apellidos,
+                 c.nombre AS cargo, i.nombre AS instalacion
+            FROM trabajadores t
+            LEFT JOIN cargos c        ON c.id = t."cargoId"
+            LEFT JOIN instalaciones i ON i.id = t."instalacionId"
+           WHERE t."deletedAt" IS NULL
+             AND (
+               -- Palabra completa (rápido, con GIN + unaccent): "munoz" → "Muñoz".
+               t.busqueda @@ plainto_tsquery('simple', inmutable_unaccent(${f.q}))
+               -- Prefijo o fragmento del nombre: "seba" → "Sebastián".
+               OR inmutable_unaccent(t.nombres || ' ' || t.apellidos) ILIKE inmutable_unaccent(${patron})
+               OR replace(t.rut, '.', '') ILIKE ${patronRut}
+             )
+           ORDER BY t.apellidos, t.nombres
+           LIMIT ${f.limite}
+        `),
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT v.id, v.nombre, v.estado, v."fechaVencimiento",
+                 td.nombre AS tipo, t.nombres, t.apellidos
+            FROM v_documento_estado v
+            JOIN tipos_documento td ON td.id = v."tipoDocumentoId"
+            JOIN trabajadores t     ON t.id = v."trabajadorId"
+           WHERE v.nombre ILIKE ${patron} OR td.nombre ILIKE ${patron}
+           ORDER BY v."fechaVencimiento" ASC NULLS LAST
+           LIMIT ${f.limite}
+        `),
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT id, nombre, cliente, comuna
+            FROM instalaciones
+           WHERE "deletedAt" IS NULL
+             AND (nombre ILIKE ${patron} OR cliente ILIKE ${patron} OR comuna ILIKE ${patron})
+           LIMIT ${f.limite}
+        `),
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT id, nombre, familia FROM cargos WHERE nombre ILIKE ${patron} LIMIT ${f.limite}
+        `),
+      ]);
+
+      return { trabajadores, documentos, instalaciones, cargos };
+    });
+  }
+}
+
+const csv = (v: unknown) => {
+  const s = String(v ?? '');
+  const limpio = /^[=+\-@]/.test(s) ? `'${s}` : s;
+  return /[";\r\n]/.test(limpio) ? `"${limpio.replace(/"/g, '""')}"` : limpio;
+};

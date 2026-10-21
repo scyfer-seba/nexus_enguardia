@@ -1,0 +1,129 @@
+# ENGUARDIA en la red de la oficina.
+#
+# Todo corre en un solo equipo conectado al WiFi. No hay nada publicado a
+# internet: si el router no reenvía puertos, la plataforma sencillamente no
+# existe fuera de la oficina. Esa es la garantía de aislamiento, y es más
+# fuerte que cualquier lista de control de acceso.
+#
+#   docker compose -f docker-compose.oficina.yml --env-file .env.oficina up -d
+#
+# Antes de levantarlo, fija la IP del equipo (ver GUIA-OFICINA.md §2): las
+# URLs firmadas del almacén incluyen esa dirección, así que si cambia, dejan
+# de funcionar las subidas hasta que se reinicie con la nueva.
+
+name: enguardia-oficina
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: eg-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: eg_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env.oficina}
+      POSTGRES_DB: enguardia
+      # La lee 00-roles.sql con \getenv para crear el rol de la API con ESTA
+      # contraseña. Debe ser la misma que se usa en DATABASE_URL más abajo.
+      POSTGRES_APP_PASSWORD: ${APP_PASSWORD:?define APP_PASSWORD en .env.oficina}
+    volumes:
+      - eg-pg:/var/lib/postgresql/data
+      - ../db/00-roles.sql:/docker-entrypoint-initdb.d/00-roles.sql:ro
+    # Puerto publicado SOLO en la interfaz local del propio equipo: se puede
+    # abrir con pgAdmin desde ese equipo, pero no desde otro de la red.
+    ports: ['127.0.0.1:5432:5432']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U eg_owner -d enguardia']
+      interval: 10s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    container_name: eg-minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${S3_USUARIO:?define S3_USUARIO}
+      MINIO_ROOT_PASSWORD: ${S3_CLAVE:?define S3_CLAVE}
+      # El navegador sube los archivos directo al almacén, así que MinIO debe
+      # aceptar peticiones desde la dirección por la que se ve la aplicación.
+      MINIO_API_CORS_ALLOW_ORIGIN: "http://${IP_SERVIDOR}:8080,http://${IP_SERVIDOR}"
+    command: server /data --console-address ':9001'
+    # Accesible desde la red: el navegador de cada puesto habla directamente
+    # con él para subir y descargar archivos.
+    ports: ['9000:9000', '127.0.0.1:9001:9001']
+    volumes:
+      - eg-minio:/data
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on: [minio]
+    entrypoint: >
+      /bin/sh -c "
+      until mc alias set eg http://minio:9000 ${S3_USUARIO} ${S3_CLAVE}; do sleep 2; done;
+      mc mb --ignore-existing eg/enguardia-documentos;
+      mc anonymous set none eg/enguardia-documentos;
+      echo 'Bucket listo';
+      "
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    container_name: eg-api
+    restart: unless-stopped
+    env_file: [.env.oficina]
+    environment:
+      # La API habla con los servicios por el nombre del contenedor…
+      DATABASE_URL: postgresql://enguardia_app:${APP_PASSWORD}@postgres:5432/enguardia?schema=public
+      DIRECT_URL: postgresql://eg_owner:${POSTGRES_PASSWORD}@postgres:5432/enguardia?schema=public
+      S3_ENDPOINT: http://minio:9000
+      # …pero firma las URLs con la dirección que ve el navegador.
+      S3_ENDPOINT_PUBLICO: http://${IP_SERVIDOR}:9000
+      # El SDK de AWS busca ESTOS nombres exactos para autenticar contra el
+      # almacén, no S3_USUARIO/S3_CLAVE. `env_file:` no interpola ${...}
+      # dentro del propio .env.oficina, así que si esto no estuviera aquí, en
+      # el bloque `environment:` del compose, el cliente S3 arrancaría sin
+      # credenciales: la aplicación entera funcionaría —login, listados,
+      # todo— y solo fallaría, en silencio, la primera vez que alguien
+      # intentara subir o abrir un documento.
+      AWS_ACCESS_KEY_ID: ${S3_USUARIO}
+      AWS_SECRET_ACCESS_KEY: ${S3_CLAVE}
+    depends_on:
+      postgres: { condition: service_healthy }
+      minio: { condition: service_started }
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    container_name: eg-worker
+    restart: unless-stopped
+    command: ['node', 'dist/src/worker.js']
+    env_file: [.env.oficina]
+    environment:
+      DATABASE_URL: postgresql://enguardia_app:${APP_PASSWORD}@postgres:5432/enguardia?schema=public
+      DIRECT_URL: postgresql://eg_owner:${POSTGRES_PASSWORD}@postgres:5432/enguardia?schema=public
+      S3_ENDPOINT: http://minio:9000
+      S3_ENDPOINT_PUBLICO: http://${IP_SERVIDOR}:9000
+      AWS_ACCESS_KEY_ID: ${S3_USUARIO}
+      AWS_SECRET_ACCESS_KEY: ${S3_CLAVE}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    container_name: eg-web
+    restart: unless-stopped
+    environment:
+      DOMINIO: ":8080"
+      # No se usa: en la oficina el navegador habla con MinIO directamente por
+      # el puerto 9000. Se fija a un puerto interno para que el bloque del
+      # Caddyfile tenga una dirección válida.
+      DOMINIO_ARCHIVOS: "http://localhost:9080"
+    ports: ['8080:8080']
+    depends_on: [api]
+
+volumes:
+  eg-pg:
+  eg-minio:
