@@ -12,6 +12,10 @@ New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
 Set-Location (Join-Path $repo 'web')
 $env:WEB_PORT = '8000'
 $env:WEB_HOST = '0.0.0.0'   # abierto a la red de la oficina; poner '127.0.0.1' para dejarlo solo en este equipo
+# HTTPS con el certificado propio del equipo (deploy/certs, fuera de git). Quitar estas dos líneas = volver a HTTP
+# (y revertir S3_ENDPOINT_PUBLICO, WEB_ORIGIN y COOKIE_SECURE en api/.env).
+$env:WEB_CERT = Join-Path $repo 'deploy\certs\enguardia.crt'
+$env:WEB_KEY = Join-Path $repo 'deploy\certs\enguardia.key'
 
 "$([DateTime]::Now)  compilando (npm run build)..." | Out-File $log -Append
 & npm run build *>> $log
