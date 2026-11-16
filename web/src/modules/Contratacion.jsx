@@ -81,6 +81,11 @@ export default function Contratacion({ aviso }) {
     const faltan = ["rut", "nombres", "apellidos", "fechaNacimiento", "domicilio", "email", "celular", "numeroCuenta", "instalacionId", "mandante", "proyecto", "direccionServicio", "fechaTermino"]
       .filter((k) => !String(d[k] ?? "").trim());
     if (faltan.length) return aviso("Faltan datos: " + faltan.join(", "));
+    // Ficha existente: nunca se sobrescribe sin confirmar. Cancelar = solo el PDF, la ficha queda intacta.
+    const actualizar = !existente || window.confirm(
+      `Ya existe la ficha de ${existente.nombres} ${existente.apellidos} (${existente.rut}).\n\n` +
+      "Aceptar: generar el contrato Y reemplazar los datos de su ficha con los de este formulario.\n" +
+      "Cancelar: generar solo el PDF, sin tocar la ficha.");
     setOcupado("Generando el contrato… (unos 15 segundos)");
     try {
       // 1) PDF primero: si los datos no pasan la validación, no se toca la ficha.
@@ -96,9 +101,10 @@ export default function Contratacion({ aviso }) {
         cargoId: CARGOS.find((c) => /guardia/i.test(c.nombre))?.id,
         observaciones: `Contrato a plazo fijo hasta el ${d.fechaTermino.split("-").reverse().join("-")}.`,
       };
+      if (!actualizar) { aviso("Contrato generado. La ficha no se modificó."); setOcupado(""); return; }
       const id = existente ? (await api.editarTrabajador(existente.id, ficha), existente.id) : (await api.crearTrabajador(ficha)).id;
-      // 3) La cédula queda en la ficha, con su vencimiento.
-      if (cedula?.file && cedula.lectura?.ok && CLAVE_TIPO.carnet) {
+      // 3) La cédula queda en la ficha, con su vencimiento (solo en fichas nuevas: una existente ya suele tenerla).
+      if (!existente && cedula?.file && cedula.lectura?.ok && CLAVE_TIPO.carnet) {
         await subirDocumento({ archivo: cedula.file, trabajadorId: id, tipoDocumentoId: CLAVE_TIPO.carnet, fechaVencimiento: cedula.lectura.vencimientoCedula || undefined })
           .catch((e) => aviso("La ficha quedó, pero la cédula no se guardó: " + (e.detail ?? e.message)));
       }
@@ -153,7 +159,7 @@ export default function Contratacion({ aviso }) {
                 : " Revisa las tildes de nombres y apellidos (la cédula no las trae)."}
             </div>
           )}
-          {existente && <div className="sub" style={{ fontSize: 12 }}>Ya existe la ficha de {existente.nombres} {existente.apellidos}: se actualizará.</div>}
+          {existente && <div className="sub" style={{ fontSize: 12, color: "var(--red)" }}>Ya existe la ficha de {existente.nombres} {existente.apellidos}: al generar se te preguntará si reemplazar sus datos o solo generar el PDF.</div>}
 
           <div style={fila}>
             <Campo label="RUT" ancho={130} marca={deCedula.has("rut")}><input className="input" value={d.rut} onChange={set("rut")} /></Campo>
