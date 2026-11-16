@@ -51,7 +51,7 @@ export class AuthController {
 
     // El token de acceso también va en cookie httpOnly para que el navegador
     // no lo guarde en localStorage, donde cualquier XSS podría leerlo.
-    res.cookie('eg_sesion', r.token, opcionesCookieSesion());
+    res.cookie('eg_ses', r.token, opcionesCookieSesion());
     return r;
   }
 
@@ -64,13 +64,13 @@ export class AuthController {
    */
   @Get('yo')
   async yo(@Req() req: any, @Res({ passthrough: true }) res: any) {
-    const token = req.cookies?.eg_sesion ?? req.headers.authorization?.replace(/^Bearer /i, '');
+    const token = req.cookies?.eg_ses ?? req.headers.authorization?.replace(/^Bearer /i, '');
     if (!token) throw new UnauthorizedException({ code: 'sin_sesion', detail: 'Inicia sesión para continuar.' });
     try {
       const perfil = await this.auth.perfil(token);
       const s = await this.auth.verificar(token);
       const fresco = await this.auth.emitirToken(s.usuarioId, s.tenantId, [...s.permisos]);
-      res.cookie('eg_sesion', fresco, opcionesCookieSesion());
+      res.cookie('eg_ses', fresco, opcionesCookieSesion());
       return perfil;
     } catch {
       throw new UnauthorizedException({ code: 'sesion_expirada', detail: 'Tu sesión expiró. Vuelve a entrar.' });
@@ -81,7 +81,7 @@ export class AuthController {
   logout(@Res({ passthrough: true }) res: any) {
     // Los atributos deben coincidir con los del login o el navegador ignora
     // el borrado y la sesión sigue viva hasta que expire el token.
-    res.clearCookie('eg_sesion', opcionesCookieSesion());
+    res.clearCookie('eg_ses', opcionesCookieSesion());
     return { ok: true };
   }
 }

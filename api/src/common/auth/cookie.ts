@@ -26,7 +26,7 @@ export const COOKIE_SEGURA = process.env.COOKIE_SECURE
  */
 export const COOKIE_SAMESITE = (process.env.COOKIE_SAMESITE ?? 'strict') as 'strict' | 'lax' | 'none';
 
-/** Opciones con las que se escribe (y se borra) la cookie `eg_sesion`. */
+/** Opciones con las que se escribe (y se borra) la cookie `eg_ses`. */
 export const opcionesCookieSesion = () => ({
   httpOnly: true,
   sameSite: COOKIE_SAMESITE,

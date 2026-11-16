@@ -22,7 +22,7 @@ export class SesionMiddleware implements NestMiddleware {
   constructor(private readonly auth: AuthService) {}
 
   async use(req: any, res: any, next: () => void) {
-    const token = req.cookies?.eg_sesion ?? req.headers.authorization?.replace(/^Bearer /i, '');
+    const token = req.cookies?.eg_ses ?? req.headers.authorization?.replace(/^Bearer /i, '');
     if (!token) {
       throw new UnauthorizedException({ code: 'sin_sesion', detail: 'Inicia sesión para continuar.' });
     }
@@ -51,7 +51,7 @@ export class SesionMiddleware implements NestMiddleware {
     if (edadSegundos > RENOVAR_TRAS_SEGUNDOS && typeof res?.cookie === 'function') {
       try {
         const fresco = await this.auth.emitirToken(sesion.usuarioId, sesion.tenantId, permisos);
-        res.cookie('eg_sesion', fresco, opcionesCookieSesion());
+        res.cookie('eg_ses', fresco, opcionesCookieSesion());
       } catch {
         /* la sesión vigente basta para esta petición */
       }
