@@ -743,9 +743,13 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
           onClick={() => exportarCsv("/v1/documentos/exportar", {}, "control-documental").catch((e) => aviso(e.message))}>
           <Download size={15} /> Exportar reporte
         </button>
-        <button className="btn btn--red" onClick={() => descargarInformePendientes().catch((e) => aviso(e.message))}>
-          <FileText size={15} /> Generar informe
-        </button>
+        <select className="input" style={{ width: "auto" }} aria-label="Generar informe" value=""
+          onChange={(e) => { const a = e.target.value; e.target.value = ""; descargarInformePendientes(a === "todo" ? "" : a).catch((err) => aviso(err.message)); }}>
+          <option value="" disabled>Generar informe…</option>
+          <option value="todo">Informe completo</option>
+          <option value="rrhh">Solo Recursos Humanos</option>
+          <option value="prevencion">Solo Prevención de Riesgos</option>
+        </select>
         {puede("personal.crear") && (
           <button className="btn btn--red" onClick={nuevoTrabajador}><Plus size={15} /> Nuevo trabajador</button>
         )}

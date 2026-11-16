@@ -150,18 +150,22 @@ export class PanelController {
    */
   @Get('panel/informe-pendientes')
   @Requiere(PERMISOS.DOC_VER)
-  async informePendientes(@Res() res: Response) {
+  async informePendientes(@Res() res: Response, @Query('area') areaParam?: string) {
+    // Prevención = categorías «Prevención…»; Recursos Humanos = todo lo demás. Sin área: todo.
+    const area = areaParam === 'prevencion' ? 'Prevención de Riesgos' : areaParam === 'rrhh' ? 'Recursos Humanos' : undefined;
+    const esPrev = (categoria: string | undefined) => /^prevenci/i.test(categoria ?? '');
+    const incluye = (categoria: string | undefined) => !area || esPrev(categoria) === (area === 'Prevención de Riesgos');
     const { tenantId, usuarioId } = contextoActual();
     const panel = await this.panel();
     const datos = await this.prisma.enTenant(async (tx) => {
       const [empresa, usuario, tipos, vencen] = await Promise.all([
         tx.tenant.findUniqueOrThrow({ where: { id: tenantId } }),
         tx.usuario.findUnique({ where: { id: usuarioId }, select: { nombre: true } }),
-        tx.tipoDocumento.findMany({ select: { clave: true, nombre: true } }),
+        tx.tipoDocumento.findMany({ select: { clave: true, nombre: true, categoria: true } }),
         // Vencidos y por vencer (30 días) de activos, sin mensuales. Más el contrato de un vínculo anterior (reincorporados).
         tx.$queryRaw<any[]>(Prisma.sql`
           SELECT t.id, t.rut, t.nombres, t.apellidos, t.estado::text AS estado, i.nombre AS instalacion,
-                 td.nombre AS tipo, d.nombre, d."fechaVencimiento"
+                 td.nombre AS tipo, td.categoria, d.nombre, d."fechaVencimiento"
             FROM documentos d
             JOIN trabajadores t ON t.id = d."trabajadorId" AND t."deletedAt" IS NULL AND t.estado = 'ACTIVO'
             JOIN tipos_documento td ON td.id = d."tipoDocumentoId" AND NOT td.periodico
@@ -171,6 +175,7 @@ export class PanelController {
            ORDER BY t.apellidos, t.nombres, td.nombre`),
       ]);
       const nombreTipo = new Map(tipos.map((x) => [x.clave, x.nombre]));
+      const categoriaTipo = new Map(tipos.map((x) => [x.clave, x.categoria]));
       const fmt = (d: Date | string) => new Date(d).toISOString().slice(0, 10).split('-').reverse().join('-');
       const por = new Map<string, TrabajadorPendiente>();
       const de = (r: any) => {
@@ -178,11 +183,13 @@ export class PanelController {
         return por.get(r.id)!;
       };
       for (const r of vencen) {
+        if (!incluye(r.categoria)) continue;
         if (/vínculo anterior/i.test(r.nombre)) { de(r).items.push({ documento: 'Contrato de trabajo vigente', situacion: 'Falta', detalle: 'solo está el del vínculo anterior' }); continue; }
         const vencido = new Date(r.fechaVencimiento) < new Date(new Date().toDateString());
         de(r).items.push({ documento: r.tipo, situacion: vencido ? 'Vencido' : 'Por vencer', detalle: `${vencido ? 'venció' : 'vence'} el ${fmt(r.fechaVencimiento)}` });
       }
       for (const x of panel.faltantes as any[]) {
+        if (!incluye(categoriaTipo.get(x.falta))) continue;
         const t = de({ ...x, estado: x.origen === 'desvinculacion' ? 'FINIQUITADO' : (x.estado ?? 'ACTIVO') });
         const doc = nombreTipo.get(x.falta) ?? x.falta;
         if (x.origen === 'periodo') t.items.push({ documento: doc, situacion: 'Mensual pendiente', detalle: `período ${["ENE","FEB","MAR","ABR","MAY","JUN","JUL","AGO","SEP","OCT","NOV","DIC"][+x.periodo.slice(5) - 1]}. ${x.periodo.slice(0, 4)}` });
@@ -193,11 +200,12 @@ export class PanelController {
       return {
         empresa: { nombre: empresa.nombre, rut: empresa.rut, logo: logo?.base64 ? { datos: Buffer.from(logo.base64, 'base64'), mime: logo.mime as string } : undefined },
         generadoPor: usuario?.nombre ?? 'Usuario',
+        area,
         trabajadores: [...por.values()].sort((a, b) => (a.estado === 'ACTIVO' ? 0 : 1) - (b.estado === 'ACTIVO' ? 0 : 1) || a.nombre.localeCompare(b.nombre)),
       };
     });
     const pdf = await construirInformePdf(datos);
-    const nombre = `Informe de pendientes ${new Date().toISOString().slice(0, 10)}`;
+    const nombre = `Informe de pendientes${area ? ` ${area}` : ''} ${new Date().toISOString().slice(0, 10)}`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${nombre}.pdf"; filename*=UTF-8''${encodeURIComponent(nombre)}.pdf`);
     res.setHeader('Cache-Control', 'private, no-store');

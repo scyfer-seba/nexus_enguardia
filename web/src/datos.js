@@ -776,8 +776,8 @@ export const formatoLegible = (mime) =>
   FORMATOS[mime] ?? (mime ?? '-');
 
 /** «Generar informe» del panel: lo que falta o vence por trabajador, con la identidad de la empresa. */
-export async function descargarInformePendientes() {
-  const r = await fetch(`${BASE}/v1/panel/informe-pendientes`, { credentials: 'include' });
+export async function descargarInformePendientes(area = '') {
+  const r = await fetch(`${BASE}/v1/panel/informe-pendientes${area ? `?area=${area}` : ''}`, { credentials: 'include' });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? 'No se pudo generar el informe.');
-  guardarBlob(await r.blob(), `Informe de pendientes ${new Date().toISOString().slice(0, 10)}.pdf`);
+  guardarBlob(await r.blob(), `Informe de pendientes${area === 'rrhh' ? ' RRHH' : area === 'prevencion' ? ' Prevención' : ''} ${new Date().toISOString().slice(0, 10)}.pdf`);
 }

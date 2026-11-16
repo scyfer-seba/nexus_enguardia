@@ -9,6 +9,8 @@ export interface TrabajadorPendiente { rut: string; nombre: string; instalacion:
 export interface DatosInforme {
   empresa: { nombre: string; rut: string; logo?: { datos: Buffer; mime: string } };
   generadoPor: string;
+  /** Área del informe: «Recursos Humanos» / «Prevención de Riesgos». Sin ella, todo. */
+  area?: string;
   trabajadores: TrabajadorPendiente[];
 }
 
@@ -39,7 +41,7 @@ export async function construirInformePdf(d: DatosInforme): Promise<Uint8Array> 
       if (w > 160) { h = (h * 160) / w; w = 160; }
       page.drawImage(logo, { x: M, y: A4.h - M - 40 + (40 - h) / 2, width: w, height: h });
     } else T(d.empresa.nombre, M, A4.h - M - 20, 16, fb);
-    const t1 = 'Informe de documentación pendiente';
+    const t1 = d.area ? `Documentación pendiente · ${d.area}` : 'Informe de documentación pendiente';
     T(t1, A4.w - M - fb.widthOfTextAtSize(limpiar(t1), 11), A4.h - M - 14, 11, fb);
     const t2 = `${d.empresa.nombre} · RUT ${rutFmt(d.empresa.rut)}`;
     T(t2, A4.w - M - f.widthOfTextAtSize(limpiar(t2), 8.5), A4.h - M - 27, 8.5, f, GRIS);
