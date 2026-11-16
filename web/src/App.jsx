@@ -3294,7 +3294,7 @@ export default function App() {
   );
   // `usuario` en las dependencias: `construirNav` filtra por `puede(...)`, que
   // lee `sesion.usuario`; cuando pasa de null a cargado, el menú se rehace.
-  const NAV = useMemo(() => construirNav(VENCIDOS, TRABAJADORES.length), [VENCIDOS, version, usuario]);
+  const NAV = useMemo(() => construirNav(VENCIDOS, TRABAJADORES.filter((t) => t.estado === "Activo").length), [VENCIDOS, version, usuario]);
 
   // "listo" pero sin usuario en memoria = sesión perdida sin que el handler
   // alcanzara a cambiar el estado. Se muestra el acceso igualmente, nunca el

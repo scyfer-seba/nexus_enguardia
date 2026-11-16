@@ -59,7 +59,7 @@ export class RegistrarDocumentoUseCase {
       let nombre = dto.nombre;
       if (tipo.periodico) {
         const periodo = (dto.metadatos as Record<string, unknown>)?.periodo;
-        if (typeof periodo !== 'string' || !/^d{4}-(0[1-9]|1[0-2])$/.test(periodo)) {
+        if (typeof periodo !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo)) {
           throw new BadRequestException({ code: 'periodo_requerido', detail: 'Indica el período (mes y año) del documento.' });
         }
         const ya = await tx.documento.findFirst({
