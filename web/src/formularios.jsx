@@ -655,6 +655,54 @@ export function FormUsuario({ cerrar, terminado, aviso }) {
 }
 
 /** Cambiar la contraseña de un usuario existente. Solo el administrador. */
+/* ── Desvincular ─────────────────────────────────────────────────────── */
+
+// Causales del Código del Trabajo (arts. 159, 160 y 161).
+const CAUSALES = [
+  "Art. 159 N°1 — Mutuo acuerdo de las partes",
+  "Art. 159 N°2 — Renuncia del trabajador",
+  "Art. 159 N°4 — Vencimiento del plazo convenido",
+  "Art. 159 N°5 — Conclusión del trabajo o servicio",
+  "Art. 159 N°6 — Caso fortuito o fuerza mayor",
+  "Art. 160 — Conducta indebida / incumplimiento grave",
+  "Art. 161 — Necesidades de la empresa",
+  "Art. 161 — Desahucio",
+];
+
+/**
+ * Desvincula con el mismo PATCH de la ficha: estado FINIQUITADO + fecha de término. Con eso la API
+ * pide los mensuales del último período y el panel, finiquito y comprobante de término.
+ */
+export function FormDesvincular({ trabajador, cerrar, terminado }) {
+  const { v, set, err, setErr } = useCampos({ fechaTermino: new Date().toISOString().slice(0, 10), causal: CAUSALES[2] });
+
+  const guardar = async () => {
+    const nota = `Desvinculado ${v.fechaTermino} · causal: ${v.causal}`;
+    const observaciones = (trabajador.observaciones ? `${trabajador.observaciones}
+${nota}` : nota).slice(0, 1000);
+    try {
+      await api.editarTrabajador(trabajador.id, { estado: "FINIQUITADO", fechaTermino: v.fechaTermino, observaciones });
+    } catch (e) { marcar(e, setErr); return; }
+    await terminado();
+  };
+
+  return (
+    <Formulario eyebrow="Personal" titulo={`Desvincular a ${trabajador.nombres}`}
+      sub="Queda finiquitado y desde ya se piden el finiquito (art. 177: dentro de 10 días hábiles) y el comprobante de la carta de término (art. 162: dentro de 3 días hábiles, con copia a la Inspección del Trabajo)."
+      cerrar={cerrar} guardar={guardar} textoGuardar="Desvincular">
+      <Campo label="Fecha de término" error={err.fechaTermino}>
+        <input className="input" type="date" value={v.fechaTermino} onChange={set("fechaTermino")} />
+      </Campo>
+      <div style={{ height: 14 }} />
+      <Campo label="Causal" error={err.causal}>
+        <select className="input" value={v.causal} onChange={set("causal")}>
+          {CAUSALES.map((c) => <option key={c}>{c}</option>)}
+        </select>
+      </Campo>
+    </Formulario>
+  );
+}
+
 export function FormClaveUsuario({ usuario, cerrar, terminado, aviso }) {
   const { v, set, err, setErr } = useCampos({ password: claveAleatoria() });
 

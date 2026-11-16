@@ -27,3 +27,4 @@ Thumbs.db
 # Ejemplos con datos personales y temporales
 *.pdf
 api/prisma/_alertas-tmp.ts
+respaldos/

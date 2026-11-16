@@ -24,7 +24,7 @@ import {
   formatearRut, motivoRechazo, TAMANO_MAXIMO_LEGIBLE, TOPE_DOCUMENTOS,
 } from "./datos.js";
 import {
-  FormTrabajador, FormCliente, FormInstalacion, FormCargo, FormTipoDocumento, FormUsuario, FormClaveUsuario, FormRol,
+  FormTrabajador, FormDesvincular, FormCliente, FormInstalacion, FormCargo, FormTipoDocumento, FormUsuario, FormClaveUsuario, FormRol,
 } from "./formularios.jsx";
 import SistemaGestion from "./modules/SistemaGestion.jsx";
 import Auditorias from "./modules/Auditorias.jsx";
@@ -1884,6 +1884,7 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
   const [tipoObjetivo, setTipoObjetivo] = useState(null); // tipo preseleccionado al cargar un solicitado
   const [periodoObjetivo, setPeriodoObjetivo] = useState(null); // período preseleccionado (tipos mensuales)
   const [editando, setEditando] = useState(false);
+  const [desvinculando, setDesvinculando] = useState(false);
   const [cuenta, setCuenta] = useState(null);
   const [historial, setHistorial] = useState(null);
   const [zip, setZip] = useState(false);
@@ -1977,6 +1978,9 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
                 El correo del trabajador sigue visible como dato en la ficha. */}
             {puede("personal.crear") && (
               <button className="btn" onClick={() => setEditando(true)}><UserCog size={15} /> Editar ficha</button>
+            )}
+            {puede("personal.crear") && t.estado !== "Finiquitado" && (
+              <button className="btn" onClick={() => setDesvinculando(true)}><FileX2 size={15} /> Desvincular</button>
             )}
             <button className="btn" onClick={() => descargarFichaPdf(id).catch((e) => aviso(e.message))}>
               <FileText size={15} /> Ficha PDF
@@ -2210,6 +2214,10 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
       {editando && (
         <FormTrabajador trabajador={t} cerrar={() => setEditando(false)}
           terminado={async () => { setEditando(false); await recargar(); aviso("Ficha actualizada"); }} />
+      )}
+      {desvinculando && (
+        <FormDesvincular trabajador={t} cerrar={() => setDesvinculando(false)}
+          terminado={async () => { setDesvinculando(false); await recargar(); aviso("Desvinculado: se piden finiquito y comprobante de término"); }} />
       )}
     </>
   );
