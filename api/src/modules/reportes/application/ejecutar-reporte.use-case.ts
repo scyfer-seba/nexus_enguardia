@@ -65,6 +65,17 @@ export class EjecutarReporteUseCase {
 
 /** Un lector por entidad. Un reporte nuevo sobre una entidad ya cubierta NO añade código aquí. */
 const LECTORES: Record<string, Lector> = {
+  async conservacion(tx) {
+    return tx.$queryRaw<any[]>(Prisma.sql`
+      SELECT t.rut, t.nombres || ' ' || t.apellidos AS nombre, t."fechaTermino" AS termino,
+             (SELECT count(*) FROM documentos d WHERE d."trabajadorId" = t.id AND d."deletedAt" IS NULL)::int AS documentos
+        FROM trabajadores t
+       WHERE t."deletedAt" IS NULL AND t.estado = 'FINIQUITADO' AND t."fechaTermino" < CURRENT_DATE - INTERVAL '5 years'
+       ORDER BY t."fechaTermino"
+       LIMIT 5000
+    `);
+  },
+
   async trabajadores(tx, f) {
     const filas = await tx.$queryRaw<any[]>(Prisma.sql`
       SELECT t.rut,

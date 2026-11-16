@@ -37,6 +37,7 @@ const PERMISOS: [string, string, string][] = [
   ['doc.ver', 'Documentos', 'Ver documentos'],
   ['doc.subir', 'Documentos', 'Cargar y versionar'],
   ['doc.descargar', 'Documentos', 'Descargar archivos'],
+  ['doc.sensible', 'Documentos', 'Abrir documentos de salud (licencias, exámenes)'],
   ['doc.eliminar', 'Documentos', 'Eliminar'],
   ['adm.usuarios', 'Administración', 'Gestionar usuarios'],
   ['adm.roles', 'Administración', 'Editar roles'],
@@ -66,7 +67,7 @@ const MATRIZ: Record<string, string[]> = {
   Administrador: PERMISOS.map((p) => p[0]),
   'Recursos Humanos': [
     'personal.ver', 'personal.crear', 'personal.eliminar', 'personal.bancario',
-    'doc.ver', 'doc.subir', 'doc.descargar', 'adm.bitacora',
+    'doc.ver', 'doc.subir', 'doc.descargar', 'doc.sensible', 'adm.bitacora',
     'sgi.ver', 'sgi.crear', 'audit.ver', 'audit.crear', 'audit.requisitos',
     'gen.ver', 'gen.generar', 'reporte.ver', 'reporte.exportar',
     'liq.ver', 'liq.crear', 'liq.eliminar', 'envio.usar',

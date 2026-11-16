@@ -28,3 +28,4 @@ Thumbs.db
 *.pdf
 api/prisma/_alertas-tmp.ts
 respaldos/
+deploy/certs/

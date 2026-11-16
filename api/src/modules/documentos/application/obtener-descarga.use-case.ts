@@ -1,7 +1,15 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { contextoActual } from '../../../common/tenant/contexto';
 import { STORAGE, type AlmacenArchivos } from '../domain/puertos';
 import { PrismaService } from '../../../common/tenant/prisma.service';
-import { EXTENSION_POR_MIME } from '../../../../packages/domain/documentos.schema';
+import { EXTENSION_POR_MIME, PERMISOS, TIPOS_SENSIBLES } from '../../../../packages/domain/documentos.schema';
+
+/** Documento de salud sin permiso DOC_SENSIBLE → 403. */
+export function exigirSensible(clave: string) {
+  if (TIPOS_SENSIBLES.includes(clave) && !contextoActual().permisos.has(PERMISOS.DOC_SENSIBLE)) {
+    throw new ForbiddenException({ code: 'documento_sensible', detail: 'Es un documento de salud: tu rol no tiene permiso para abrirlo.' });
+  }
+}
 
 /**
  * Devuelve una URL firmada de vida corta para una versión concreta.
@@ -20,9 +28,10 @@ export class ObtenerDescargaUseCase {
     const v = await this.prisma.enTenant(async (tx) => {
       const doc = await tx.documento.findFirst({
         where: { id: documentoId, deletedAt: null },
-        include: { versiones: { orderBy: { version: 'desc' } } },
+        include: { versiones: { orderBy: { version: 'desc' } }, tipo: true },
       });
       if (!doc) throw new NotFoundException({ code: 'documento_inexistente', detail: 'El documento no existe.' });
+      exigirSensible(doc.tipo.clave);
       const x = version ? doc.versiones.find((y) => y.version === version) : doc.versiones[0];
       if (!x) throw new NotFoundException({ code: 'version_inexistente', detail: 'Esa versión no existe.' });
       return { ...x, nombre: `${doc.nombre} v${x.version}.${EXTENSION_POR_MIME[x.mime] ?? 'bin'}` };
@@ -40,6 +49,7 @@ export class ObtenerDescargaUseCase {
         include: { versiones: { orderBy: { version: 'desc' } }, tipo: true },
       });
       if (!doc) throw new NotFoundException({ code: 'documento_inexistente', detail: 'El documento no existe.' });
+      exigirSensible(doc.tipo.clave);
 
       const v = version ? doc.versiones.find((x) => x.version === version) : doc.versiones[0];
       if (!v) throw new NotFoundException({ code: 'version_inexistente', detail: 'Esa versión no existe.' });

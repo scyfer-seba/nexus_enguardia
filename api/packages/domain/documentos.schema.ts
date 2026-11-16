@@ -100,6 +100,9 @@ export const EXTENSION_POR_MIME: Record<string, string> = {
 export const TAMANO_MAXIMO_BYTES = 4 * 1024 * 1024;
 export const TAMANO_MAXIMO_LEGIBLE = '4 MB';
 
+/** Tipos con datos de salud: solo los abre quien tenga DOC_SENSIBLE (Ley 21.719, datos sensibles). */
+export const TIPOS_SENSIBLES = ['licencia', 'examenes', 'psico', 'salud'];
+
 export const PERMISOS = {
   PERSONAL_VER: 'personal.ver',
   PERSONAL_CREAR: 'personal.crear',
@@ -109,6 +112,8 @@ export const PERMISOS = {
   DOC_SUBIR: 'doc.subir',
   DOC_DESCARGAR: 'doc.descargar',
   DOC_ELIMINAR: 'doc.eliminar',
+  /** Abrir/descargar documentos de salud (dato sensible, Ley 21.719): ver TIPOS_SENSIBLES. */
+  DOC_SENSIBLE: 'doc.sensible',
   ADM_USUARIOS: 'adm.usuarios',
   ADM_ROLES: 'adm.roles',
   ADM_CONFIG: 'adm.config',

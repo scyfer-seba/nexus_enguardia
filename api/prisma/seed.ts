@@ -34,6 +34,7 @@ const PERMISOS = [
   ['doc.ver', 'Documentos', 'Ver documentos'],
   ['doc.subir', 'Documentos', 'Cargar y versionar'],
   ['doc.descargar', 'Documentos', 'Descargar archivos'],
+  ['doc.sensible', 'Documentos', 'Abrir documentos de salud (licencias, exámenes)'],
   ['doc.eliminar', 'Documentos', 'Eliminar'],
   ['adm.usuarios', 'Administración', 'Gestionar usuarios'],
   ['adm.roles', 'Administración', 'Editar roles'],

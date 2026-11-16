@@ -33,6 +33,21 @@ export interface DefinicionReporte {
 
 export const REPORTES: DefinicionReporte[] = [
   {
+    // Conservación (Ley 21.719: no guardar datos más de lo necesario). La documentación laboral se conserva al
+    // menos 5 años desde el término (prescripción, art. 510 CT). Solo informa: decidir qué hacer es de la empresa.
+    codigo: 'CONSERVACION',
+    nombre: 'Desvinculados con término hace más de 5 años',
+    entidad: 'conservacion',
+    permiso: PERMISOS.REPORTE_VER,
+    columnas: [
+      { clave: 'rut', etiqueta: 'RUT', tipo: 'rut' },
+      { clave: 'nombre', etiqueta: 'Trabajador', tipo: 'texto' },
+      { clave: 'termino', etiqueta: 'Término', tipo: 'fecha' },
+      { clave: 'documentos', etiqueta: 'Documentos', tipo: 'numero', totaliza: 'suma' },
+    ],
+    filtros: [],
+  },
+  {
     codigo: 'PERSONAL_ACTIVO',
     nombre: 'Personal activo',
     entidad: 'trabajadores',

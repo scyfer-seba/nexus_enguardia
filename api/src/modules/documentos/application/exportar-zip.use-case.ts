@@ -5,6 +5,8 @@ import archiver from 'archiver';
 import { PrismaService } from '../../../common/tenant/prisma.service';
 import { STORAGE, type AlmacenArchivos } from '../domain/puertos';
 import { esDeSemilla } from './obtener-descarga.use-case';
+import { contextoActual } from '../../../common/tenant/contexto';
+import { PERMISOS, TIPOS_SENSIBLES } from '../../../../packages/domain/documentos.schema';
 
 /** Tope de seguridad: por encima, el ZIP tarda demasiado y satura memoria. */
 const MAXIMO_ARCHIVOS = 2_000;
@@ -53,6 +55,7 @@ export class ExportarZipUseCase {
     instalacionId?: string;
     soloVencidos?: boolean;
   }): Promise<{ stream: Readable; nombre: string }> {
+    const veSalud = contextoActual().permisos.has(PERMISOS.DOC_SENSIBLE); // se lee aquí: el ZIP se arma en segundo plano
     const datos = await this.prisma.enTenant(async (tx) => {
       const trabajadores = await tx.trabajador.findMany({
         where: {
@@ -119,7 +122,7 @@ export class ExportarZipUseCase {
     // Se puebla en segundo plano: `archiver` va empujando al PassThrough
     // mientras el cliente ya está recibiendo. No se hace `await` aquí, o el
     // navegador esperaría a que terminara todo antes del primer byte.
-    void this.poblar(zip, datos).catch((e) => {
+    void this.poblar(zip, datos, veSalud).catch((e) => {
       this.log.error(`Fallo armando el ZIP: ${e?.message ?? e}`);
       zip.abort();
       salida.destroy(e);
@@ -161,7 +164,7 @@ export class ExportarZipUseCase {
     });
   }
 
-  private async poblar(zip: archiver.Archiver, trabajadores: any[]) {
+  private async poblar(zip: archiver.Archiver, trabajadores: any[], veSalud: boolean) {
     for (const t of trabajadores) {
       const carpeta = carpetaDe(t);
       const inventario: string[][] = [];
@@ -172,6 +175,11 @@ export class ExportarZipUseCase {
 
         if (!v) {
           inventario.push([doc.tipo.nombre, categoria, '—', 'SIN ARCHIVO', fecha(doc.fechaVencimiento)]);
+          continue;
+        }
+        // Salud sin permiso: figura en el inventario, pero el archivo no sale del sistema.
+        if (TIPOS_SENSIBLES.includes(doc.tipo.clave) && !veSalud) {
+          inventario.push([doc.tipo.nombre, categoria, `v${v.version}`, 'OMITIDO (dato de salud)', fecha(doc.fechaVencimiento)]);
           continue;
         }
 

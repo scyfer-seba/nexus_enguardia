@@ -433,6 +433,7 @@ const VERBO_BITACORA = (accion = '') => {
   if (m === 'POST') return 'creó';
   if (m === 'PATCH' || m === 'PUT') return 'modificó';
   if (m === 'DELETE') return 'eliminó';
+  if (m === 'GET') return /exportar|export\.csv|zip|informe/.test(accion) ? 'descargó o exportó' : 'abrió';
   return 'operó sobre';
 };
 

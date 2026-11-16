@@ -38,6 +38,21 @@ try {
   if ($LASTEXITCODE) { throw 'docker cp (archivos) fallo' }
   docker exec eg-minio rm -rf /tmp/respaldo
 
+  # 2b. Copia CIFRADA fuera del equipo (opcional). Se activa con dos variables de entorno de usuario:
+  #     ENGUARDIA_RESPALDO_EXTERNO = carpeta destino (disco externo o carpeta sincronizada con la nube)
+  #     ENGUARDIA_RESPALDO_CLAVE   = ruta a un archivo con la clave (guardarla TAMBIEN fuera del equipo)
+  #     Restaurar: openssl enc -d -aes-256-cbc -pbkdf2 -in X.dump.enc -out X.dump -pass file:<clave>
+  $ext = [Environment]::GetEnvironmentVariable('ENGUARDIA_RESPALDO_EXTERNO', 'User')
+  $clave = [Environment]::GetEnvironmentVariable('ENGUARDIA_RESPALDO_CLAVE', 'User')
+  if ($ext -and $clave -and (Test-Path $ext) -and (Test-Path $clave)) {
+    $openssl = 'C:\Program Files\Git\usr\bin\openssl.exe'
+    $salida = Join-Path $ext "enguardia-$(Get-Date -Format 'yyyy-MM-dd').dump.enc"
+    & $openssl enc -aes-256-cbc -pbkdf2 -salt -in "$hoy\enguardia.dump" -out $salida -pass "file:$clave"
+    if ($LASTEXITCODE) { throw 'cifrado del respaldo externo fallo' }
+    Get-ChildItem $ext -Filter 'enguardia-*.dump.enc' | Where-Object { $_.CreationTime -lt (Get-Date).AddDays(-60) } | Remove-Item -Force
+    Log "Copia cifrada externa: $salida"
+  }
+
   # 3. Retencion.
   Get-ChildItem $destino -Directory |
     Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}$' -and $_.CreationTime -lt (Get-Date).AddDays(-$dias) } |

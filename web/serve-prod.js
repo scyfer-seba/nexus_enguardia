@@ -9,6 +9,8 @@
 import express from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import path from 'node:path';
+import fs from 'node:fs';
+import https from 'node:https';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -97,6 +99,11 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(DIST, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } });
 });
 
-app.listen(PUERTO, process.env.WEB_HOST ?? '0.0.0.0', () => {
-  console.log(`web ENGUARDIA (producción) escuchando en http://0.0.0.0:${PUERTO}`);
-});
+// HTTPS si hay certificado (WEB_CERT / WEB_KEY, ver CLAUDE.md «HTTPS»). Sin él, HTTP como siempre.
+const HOST = process.env.WEB_HOST ?? '0.0.0.0';
+if (process.env.WEB_CERT && process.env.WEB_KEY) {
+  https.createServer({ cert: fs.readFileSync(process.env.WEB_CERT), key: fs.readFileSync(process.env.WEB_KEY) }, app)
+    .listen(PUERTO, HOST, () => console.log(`web ENGUARDIA (producción) escuchando en https://${HOST}:${PUERTO}`));
+} else {
+  app.listen(PUERTO, HOST, () => console.log(`web ENGUARDIA (producción) escuchando en http://${HOST}:${PUERTO}`));
+}

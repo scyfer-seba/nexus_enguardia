@@ -15,6 +15,12 @@ import { contextoPeticion } from '../tenant/contexto';
 @Injectable()
 export class AuditoriaInterceptor implements NestInterceptor {
   private static readonly ESCRITURA = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
+  /**
+   * Lecturas que abren o sacan archivos y datos personales (ver, descargar, ZIP, exportar, informes): también se
+   * registran, porque la Ley 21.719 exige poder demostrar quién accedió a datos sensibles (licencias, exámenes, sueldos).
+   * Los envíos ya registran su propia descarga.
+   */
+  private static readonly LECTURA = /\/(contenido|descarga|descargar|zip|ficha-pdf|archivo|archivos\/:archivoId|exportar|exportar-zip|export\.csv|informe-pendientes)$/;
 
   private readonly log = new Logger('Auditoría');
 
@@ -22,7 +28,9 @@ export class AuditoriaInterceptor implements NestInterceptor {
 
   intercept(ctx: ExecutionContext, next: CallHandler) {
     const req = ctx.switchToHttp().getRequest();
-    if (!AuditoriaInterceptor.ESCRITURA.has(req.method)) return next.handle();
+    const ruta: string = req.route?.path ?? '';
+    const lectura = req.method === 'GET' && AuditoriaInterceptor.LECTURA.test(ruta) && !ruta.startsWith('/v1/envios');
+    if (!AuditoriaInterceptor.ESCRITURA.has(req.method) && !lectura) return next.handle();
 
     return next.handle().pipe(
       tap((respuesta) => {
@@ -47,7 +55,7 @@ export class AuditoriaInterceptor implements NestInterceptor {
               // es (o el alta devolvió otra cosa), se guarda NULL en vez de
               // reventar la inserción y perder el registro entero.
               entidadId: uuidO(respuesta?.documentoId ?? respuesta?.id ?? req.params?.id),
-              datosDespues: sinSecretos(req.body) as Prisma.InputJsonObject,
+              datosDespues: (lectura ? { consulta: req.query } : sinSecretos(req.body)) as Prisma.InputJsonObject,
               ip,
               userAgent,
             },

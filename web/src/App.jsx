@@ -381,7 +381,7 @@ const CSS = `
 }
 
 /* ── Panel: banda de alertas, salud del archivo y cola de acción ─────────── */
-.eg .abanda { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:14px; }
+.eg .abanda { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-bottom:14px; }
 .eg .ablo { --tono:var(--faint); --tono-bg:var(--line-2); --tono-fg:var(--muted);
   position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:12px; text-align:left;
   padding:18px 20px 16px 24px; border:1px solid var(--line); border-radius:var(--r); background:var(--paper);
@@ -446,6 +446,18 @@ const dias = (s) => Math.round((new Date(s + "T00:00:00") - new Date(iso(HOY) + 
 
 /* Los catálogos, trabajadores y documentos ya no viven aquí: los carga
    datos.js desde la API y se llenan en sitio antes del primer render. */
+
+/**
+ * Plazos legales del cierre (Código del Trabajo): carta de término 3 días hábiles (art. 162), finiquito 10 (art. 177).
+ * ponytail: cuenta lunes a sábado sin feriados; para el plazo exacto, usar la lista FERIADOS del generador mensual.
+ */
+const PLAZO_CIERRE = { dictamen_1315: 3, finiquito: 10 };
+const habilesDesde = (iso) => {
+  let n = 0;
+  for (let d = new Date(String(iso).slice(0, 10) + "T12:00:00"); d < HOY; d.setDate(d.getDate() + 1)) if (d.getDay() !== 0) n++;
+  return Math.max(0, n - 1);
+};
+const plazoCierreVencido = (f) => f.fechaTermino && PLAZO_CIERRE[f.falta] != null && habilesDesde(f.fechaTermino) > PLAZO_CIERRE[f.falta];
 
 const estadoDoc = (d) => {
   if (!d.vencimiento) return "permanente";
@@ -717,6 +729,12 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
   const pendMens = (PANEL.faltantes ?? []).filter((f) => f.origen === "periodo");
   const faltaInst = (PANEL.faltantes ?? []).filter((f) => f.origen === "instalacion");
   const faltaDesv = (PANEL.faltantes ?? []).filter((f) => f.origen === "desvinculacion");
+  // Ley 21.659 / OS-10: personal operativo de seguridad sin OS10 o antecedentes vigentes NO puede prestar servicio.
+  const OPERATIVO = /guardia|nochero|supervisor|jefe de instalaci|cctv/i;
+  const vigenteDe = (t, clave) => DOCUMENTOS.some((d) => d.trabajadorId === t.id && d.clave === clave && (!d.vencimiento || dias(d.vencimiento) >= 0));
+  const noTrabaja = TRABAJADORES.filter((t) => t.estado === "Activo" && OPERATIVO.test(cargoDe(t).nombre))
+    .map((t) => ({ t, faltan: ["os10", "antecedentes"].filter((k) => !vigenteDe(t, k)) }))
+    .filter((x) => x.faltan.length);
   const porTrab = Object.values(faltaInst.reduce((g, f) => ((g[f.id] ??= { ...f, faltan: [] }).faltan.push(f.falta), g), {}));
   const semana = stats.hoy + stats.critico;
   const alDia = stats.vigente + stats.permanente;
@@ -776,8 +794,11 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
         <AlertaBloque tono="rojo" icon={FileX2} n={faltaInst.length} titulo="Faltan por requisito de instalación"
           detalle={faltaInst.length ? `En ${porTrab.length} trabajador(es) · detalle abajo` : "Instalaciones completas"}
           onClick={() => document.getElementById("falta-inst")?.scrollIntoView({ behavior: "smooth" })} />
+        <AlertaBloque tono="rojo" icon={AlertTriangle} n={noTrabaja.length} titulo="No pueden prestar servicio"
+          detalle={noTrabaja.length ? "OS10 o antecedentes vencidos o faltantes · detalle abajo" : "Todo el personal operativo habilitado"}
+          onClick={() => document.getElementById("no-trabaja")?.scrollIntoView({ behavior: "smooth" })} />
         <AlertaBloque tono="gris" icon={FileCheck2} n={faltaDesv.length} titulo="Cierre de desvinculaciones"
-          detalle={faltaDesv.length ? "Finiquito firmado o comprobante de término" : "Todo el cierre documentado"}
+          detalle={faltaDesv.length ? `${faltaDesv.filter(plazoCierreVencido).length} con plazo legal vencido` : "Todo el cierre documentado"}
           onClick={() => ir("alertas")} />
       </div>
 
@@ -900,6 +921,32 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
                     <td><b>{f.nombres} {f.apellidos}</b> <span className="mono sub">{formatearRut(f.rut)}</span></td>
                     <td style={{ fontSize: 13, color: "var(--muted)" }}>{f.instalacion ?? "—"}</td>
                     <td>{f.faltan.map((k) => <span key={k} className="badge b-vencido" style={{ margin: "2px 4px 2px 0" }}>{TIPO[CLAVE_TIPO[k]]?.nombre ?? k}</span>)}</td>
+                    <td><ChevronRight size={15} className="rowgo" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {noTrabaja.length > 0 && (
+        <div className="card" id="no-trabaja" style={{ marginTop: 14 }}>
+          <div className="card-h">
+            <span className="badge b-vencido mono">{noTrabaja.length}</span>
+            <div className="grow"><h2>No pueden prestar servicio</h2>
+              <div className="sub">Personal operativo activo sin credencial OS10 o certificado de antecedentes vigente (Ley 21.659). Es lo primero que revisa una fiscalización.</div></div>
+          </div>
+          <div className="tblwrap">
+            <table className="tbl">
+              <thead><tr><th>Trabajador</th><th>Cargo</th><th>Instalación</th><th>Sin vigente</th><th></th></tr></thead>
+              <tbody>
+                {noTrabaja.map(({ t, faltan }) => (
+                  <tr key={t.id} onClick={() => verFicha(t.id)}>
+                    <td><b>{t.nombres} {t.apellidos}</b> <span className="mono sub">{formatearRut(t.rut)}</span></td>
+                    <td style={{ fontSize: 13 }}>{cargoDe(t).nombre}</td>
+                    <td style={{ fontSize: 13, color: "var(--muted)" }}>{instDe(t).nombre}</td>
+                    <td>{faltan.map((k) => <span key={k} className="badge b-vencido" style={{ margin: "2px 4px 2px 0" }}>{TIPO[CLAVE_TIPO[k]]?.nombre ?? k}</span>)}</td>
                     <td><ChevronRight size={15} className="rowgo" /></td>
                   </tr>
                 ))}
@@ -1696,9 +1743,9 @@ function Alertas({ verDoc, verFicha, aviso, recargar, ir }) {
                       {f.origen === "instalacion" && (
                         <span className="sub" style={{ fontSize: 11, marginLeft: 6 }}>lo pide la instalación</span>
                       )}
-                      {f.origen === "desvinculacion" && (
-                        <span className="sub" style={{ fontSize: 11, marginLeft: 6 }}>por desvinculación</span>
-                      )}
+                      {f.origen === "desvinculacion" && (plazoCierreVencido(f)
+                        ? <span className="badge b-vencido" style={{ fontSize: 11, marginLeft: 6 }}>plazo legal vencido ({PLAZO_CIERRE[f.falta]} días hábiles)</span>
+                        : <span className="sub" style={{ fontSize: 11, marginLeft: 6 }}>por desvinculación</span>)}
                     </td>
                     <td className="mono" style={{ fontSize: 12.5 }}>{fmt(String(f.fechaIngreso).slice(0, 10))}</td>
                     <td><ChevronRight size={15} className="rowgo" /></td>
