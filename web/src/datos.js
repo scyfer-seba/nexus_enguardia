@@ -782,3 +782,18 @@ export async function descargarInformePendientes(area = '') {
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? 'No se pudo generar el informe.');
   guardarBlob(await r.blob(), `Informe de pendientes${area === 'rrhh' ? ' RRHH' : area === 'prevencion' ? ' Prevención' : ''} ${new Date().toISOString().slice(0, 10)}.pdf`);
 }
+
+/** Contratación: lee la cédula (MRZ) y arma contrato/anexo en PDF desde las plantillas Word. */
+export const leerCedula = (file, base64) =>
+  pedir('/v1/contratacion/cedula', { method: 'POST', body: JSON.stringify({ nombre: file.name, base64 }) });
+
+export async function descargarContratacion(tipo, datos, nombre) {
+  const r = await fetch(`${BASE}/v1/contratacion/${tipo}`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
+  });
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    throw Object.assign(new Error(e.detail ?? 'No se pudo generar el documento.'), e);
+  }
+  guardarBlob(await r.blob(), nombre);
+}
