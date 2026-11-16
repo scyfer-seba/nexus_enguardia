@@ -20,6 +20,8 @@ export interface FilaDocumento {
   fechaVencimiento: Date | null;
   versionActual: number;
   favorito: boolean;
+  /** AAAA-MM en los tipos mensuales; null en el resto. */
+  periodo: string | null;
   responsable: string | null;
   trabajador: { id: string; nombres: string; apellidos: string; rut: string; instalacion: string | null };
   tipo: { id: string; clave: string; nombre: string; categoria: string; critico: boolean };

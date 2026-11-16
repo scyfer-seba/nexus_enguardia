@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AlertasModule } from '../alertas/alertas.module';
 import { RolesController } from './roles.controller';
 import { UsuariosController } from './usuarios.controller';
 import { OrganizacionController } from './organizacion.controller';
@@ -11,6 +12,7 @@ import { PrismaService } from '../../common/tenant/prisma.service';
  * instalaciones, cargos, tipos de documento y configuración.
  */
 @Module({
+  imports: [AlertasModule],
   controllers: [RolesController, UsuariosController, OrganizacionController, ConfiguracionController, AlmacenamientoController],
   providers: [PrismaService],
 })

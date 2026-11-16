@@ -34,7 +34,7 @@ async function main() {
     const tenants = await prisma.tenant.findMany({ where: { activo: true } });
     for (const t of tenants) {
       const r = await alertas.ejecutar(t.id);
-      console.log(`[alertas] ${t.nombre}: ${r.avisos} digestos, ${r.documentos} documentos`);
+      console.log(`[alertas] ${t.nombre}: ${r.enviados} avisos enviados, ${r.descartados} descartados`);
     }
   };
 

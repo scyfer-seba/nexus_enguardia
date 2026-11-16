@@ -1,4 +1,6 @@
 import { Body, ConflictException, Controller, Delete, NotFoundException, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
 import { PermisosGuard, Requiere } from '../../common/rbac/permisos.guard';
 import { PERMISOS } from '../../../packages/domain/documentos.schema';
 import {
@@ -27,6 +29,30 @@ const sinClienteSiAdministrativa = (dto: any) =>
 @UseGuards(PermisosGuard)
 export class OrganizacionController {
   constructor(private readonly prisma: PrismaService) {}
+
+  // ─── Clientes ────────────────────────────────────────────────────────────
+  // Un cliente es el agrupador de sus instalaciones (campo `cliente`). Los creados
+  // vacíos viven en `tenants.config.clientes`; en cuanto tienen instalaciones
+  // también aparecen por ellas.
+
+  @Post('clientes')
+  @Requiere(PERMISOS.ADM_CONFIG)
+  async crearCliente(@Body(new ZodPipe(z.object({ nombre: z.string().trim().min(2).max(120) }))) dto: { nombre: string }) {
+    const { tenantId } = contextoActual();
+    const t = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    const previo = (t?.config ?? {}) as any;
+    const declarados: string[] = Array.isArray(previo.clientes) ? previo.clientes : [];
+    const existentes = await this.prisma.enTenant((tx) => tx.instalacion.findMany({ where: { deletedAt: null, cliente: { not: null } }, select: { cliente: true }, distinct: ['cliente'] }));
+    const todos = [...declarados, ...existentes.map((i) => i.cliente!)];
+    if (todos.some((c) => c.toLowerCase() === dto.nombre.toLowerCase())) {
+      throw new ConflictException({ code: 'nombre_duplicado', detail: 'Ya existe un cliente con ese nombre.' });
+    }
+    await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { config: { ...previo, clientes: [...declarados, dto.nombre] } as Prisma.InputJsonObject },
+    });
+    return { nombre: dto.nombre };
+  }
 
   // ─── Instalaciones ───────────────────────────────────────────────────────
 

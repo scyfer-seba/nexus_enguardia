@@ -1,5 +1,7 @@
-import { Body, Controller, Get, Put, UseGuards, BadRequestException } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Post, Put, Res, UseGuards, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import type { Response } from 'express';
+import { enviarInline } from '../../common/http/enviar-inline';
 import { z } from 'zod';
 import { PermisosGuard, Requiere } from '../../common/rbac/permisos.guard';
 import { PERMISOS } from '../../../packages/domain/documentos.schema';
@@ -7,6 +9,14 @@ import { configuracionSchema } from '../../../packages/domain/administracion.sch
 import { ZodPipe } from '../documentos/interface/zod.pipe';
 import { PrismaService } from '../../common/tenant/prisma.service';
 import { contextoActual } from '../../common/tenant/contexto';
+import { CORREO, type EnvioCorreo } from '../alertas/domain/puertos';
+import { leerConfigAlertas } from '../alertas/application/evaluar-vencimientos.use-case';
+
+const alertasSchema = z.object({
+  activo: z.boolean(),
+  destinatarios: z.array(z.string().trim().toLowerCase().email('Correo inválido')).max(20, 'Máximo 20 destinatarios')
+    .transform((l) => [...new Set(l)]),
+});
 
 const logoSchema = z.object({
   mime: z.enum(['image/png', 'image/jpeg']),
@@ -27,7 +37,84 @@ const logoSchema = z.object({
 @Controller('v1/configuracion')
 @UseGuards(PermisosGuard)
 export class ConfiguracionController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Inject(CORREO) private readonly correo: EnvioCorreo) {}
+
+  /** Nombre y logo del cliente para la marca de la interfaz: lo ve cualquier usuario con sesión. */
+  @Get('cliente')
+  async cliente() {
+    const { tenantId } = contextoActual();
+    const t = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { nombre: true, config: true } });
+    const cfg = (t?.config ?? {}) as any;
+    return { nombre: cfg.empresa?.nombre ?? t?.nombre ?? '', tieneLogo: !!cfg.logo?.base64 };
+  }
+
+  /** La imagen del logo, para un <img>. Mismo alcance que `cliente`. */
+  @Get('logo')
+  async logo(@Res() res: Response) {
+    const { tenantId } = contextoActual();
+    const t = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    const logo = ((t?.config ?? {}) as any).logo;
+    if (!logo?.base64) throw new NotFoundException({ code: 'sin_logo', detail: 'No hay logo cargado.' });
+    enviarInline(res, Buffer.from(logo.base64, 'base64'), logo.mime, 'logo-cliente');
+  }
+
+
+  /** Avisos preventivos por correo: estado, destinatarios y qué tan activo está el envío. */
+  @Get('alertas')
+  @Requiere(PERMISOS.ADM_CONFIG)
+  async leerAlertas() {
+    const { tenantId } = contextoActual();
+    const t = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    const cfg = leerConfigAlertas(t?.config);
+    const hace30 = new Date(Date.now() - 30 * 86_400_000);
+    const [ultimo, enviados30d] = await this.prisma.enTenant((tx) =>
+      Promise.all([
+        tx.alerta.aggregate({ where: { estado: 'ENVIADA' }, _max: { enviadaAt: true } }),
+        tx.alerta.count({ where: { estado: 'ENVIADA', enviadaAt: { gte: hace30 } } }),
+      ]),
+    );
+    return {
+      ...cfg,
+      smtpConfigurado: !!process.env.SMTP_URL,
+      desde: process.env.CORREO_DESDE ?? null,
+      ultimoEnvio: ultimo._max.enviadaAt,
+      enviados30d,
+    };
+  }
+
+  @Put('alertas')
+  @Requiere(PERMISOS.ADM_CONFIG)
+  async guardarAlertas(@Body(new ZodPipe(alertasSchema)) dto: any) {
+    const { tenantId } = contextoActual();
+    const actual = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    const previo = (actual?.config ?? {}) as any;
+    await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { config: { ...previo, alertas: { activo: dto.activo, destinatarios: dto.destinatarios } } as Prisma.InputJsonObject },
+    });
+    return this.leerAlertas();
+  }
+
+  /** Manda un correo de prueba a los destinatarios guardados: comprueba servidor, remitente y bandeja. */
+  @Post('alertas/prueba')
+  @Requiere(PERMISOS.ADM_CONFIG)
+  async probarAlertas() {
+    if (!process.env.SMTP_URL) {
+      throw new ConflictException({ code: 'sin_smtp', detail: 'Falta configurar el servidor de correo (SMTP_URL en api/.env).' });
+    }
+    const { tenantId } = contextoActual();
+    const t = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    const { destinatarios } = leerConfigAlertas(t?.config);
+    if (destinatarios.length === 0) {
+      throw new ConflictException({ code: 'sin_destinatarios', detail: 'Agrega y guarda al menos un destinatario antes de probar.' });
+    }
+    try {
+      await this.correo.enviarPrueba(destinatarios);
+    } catch (e: any) {
+      throw new ConflictException({ code: 'envio_fallido', detail: `El servidor de correo rechazó el envío: ${e?.message ?? e}` });
+    }
+    return { ok: true, enviadoA: destinatarios };
+  }
 
   @Get()
   @Requiere(PERMISOS.ADM_CONFIG)

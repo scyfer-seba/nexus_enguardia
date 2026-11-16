@@ -11,7 +11,7 @@
 import React, { useState } from "react";
 import { X, AlertTriangle, Trash2 } from "lucide-react";
 import {
-  api, INSTALACIONES, CARGOS, TIPOS_DOC, TRABAJADORES, ROLES,
+  api, INSTALACIONES, CLIENTES, CARGOS, TIPOS_DOC, TRABAJADORES, ROLES,
   rutValido, formatearRut,
 } from "./datos.js";
 
@@ -302,11 +302,29 @@ export function FormTrabajador({ trabajador, cerrar, terminado }) {
 
 /* ── Instalación ─────────────────────────────────────────────────────── */
 
-export function FormInstalacion({ instalacion, cerrar, terminado }) {
+export function FormCliente({ cerrar, terminado }) {
+  const { v, set, err, setErr } = useCampos({ nombre: "" });
+  const guardar = async () => {
+    try { await api.crearCliente({ nombre: v.nombre }); } catch (e) { marcar(e, setErr); }
+    await terminado();
+  };
+  return (
+    <Formulario eyebrow="Organización" titulo="Nuevo cliente" sub="Agrupa las instalaciones donde presta servicio. Después podrás crearle instalaciones."
+      cerrar={cerrar} guardar={guardar} textoGuardar="Crear cliente">
+      <Rejilla>
+        <Campo label="Nombre del cliente" error={err.nombre} ancho="completo">
+          <input className="input" value={v.nombre} onChange={set("nombre")} />
+        </Campo>
+      </Rejilla>
+    </Formulario>
+  );
+}
+
+export function FormInstalacion({ instalacion, clienteFijo, cerrar, terminado }) {
   const edicion = !!instalacion;
   const { v, set, err, setErr } = useCampos({
     nombre: instalacion?.nombre ?? "",
-    cliente: instalacion?.cliente === "-" ? "" : instalacion?.cliente ?? "",
+    cliente: clienteFijo ?? (instalacion?.cliente === "-" ? "" : instalacion?.cliente ?? ""),
     direccion: instalacion?.direccion ?? "",
     comuna: instalacion?.comuna ?? "",
     turnos: instalacion?.turnos === "-" ? "24/7" : instalacion?.turnos ?? "24/7",
@@ -342,15 +360,18 @@ export function FormInstalacion({ instalacion, cerrar, terminado }) {
           <input className="input" value={v.nombre} onChange={set("nombre")} />
         </Campo>
 
-        <Campo label="Oficina administrativa (central)"
+        {!clienteFijo && <Campo label="Oficina administrativa (central)"
           hint="La empresa misma, no un cliente. Sin campo Cliente ni turnos; se destaca en el listado.">
           <button type="button" className={`sw ${v.administrativa ? "on" : ""}`} aria-label="Oficina administrativa"
             onClick={() => set("administrativa")(!v.administrativa)}><i /></button>
-        </Campo>
+        </Campo>}
 
-        {!v.administrativa && (
+        {!v.administrativa && !clienteFijo && (
           <Campo label="Cliente" error={err.cliente} ancho="completo">
-            <input className="input" value={v.cliente} onChange={set("cliente")} />
+            <input className="input" list="clientes-existentes" value={v.cliente} onChange={set("cliente")} />
+            <datalist id="clientes-existentes">
+              {CLIENTES.map((c) => <option key={c} value={c} />)}
+            </datalist>
           </Campo>
         )}
         <Campo label="Dirección" error={err.direccion}>
@@ -449,6 +470,7 @@ export function FormTipoDocumento({ tipo, cerrar, terminado }) {
     categoria: tipo?.categoria ?? "",
     vigencia: vigenciaInicial,
     critico: tipo?.critico ?? false,
+    periodico: tipo?.periodico ?? false,
     diasAlerta: tipo?.diasAlerta?.length ? tipo.diasAlerta : [60, 30, 15, 7, 1],
     instalacionesSolicitan: tipo?.instalacionesSolicitan ?? [],
   });
@@ -477,6 +499,7 @@ export function FormTipoDocumento({ tipo, cerrar, terminado }) {
       requiereVencimiento: v.vigencia !== "permanente",
       vencimientoOpcional: v.vigencia === "renovable",
       critico: v.critico,
+      periodico: v.periodico,
       diasAlerta: v.diasAlerta,
       instalacionesSolicitan: v.instalacionesSolicitan,
     };
@@ -519,6 +542,10 @@ export function FormTipoDocumento({ tipo, cerrar, terminado }) {
             <option value="vence">Con vencimiento</option>
             <option value="renovable">Renovable (fecha opcional)</option>
           </select>
+        </Campo>
+        <Campo label="Se pide cada mes" hint="Un documento por período (asistencia, liquidación, Previred). La plataforma lo exige a cada trabajador activo el primer día hábil del mes.">
+          <button className={`sw ${v.periodico ? "on" : ""}`} aria-label="Se pide cada mes"
+            onClick={() => set("periodico")(!v.periodico)}><i /></button>
         </Campo>
         <Campo label="Crítico" hint="Aparece primero en el digesto.">
           <button className={`sw ${v.critico ? "on" : ""}`} aria-label="Crítico"
@@ -607,7 +634,7 @@ export function FormUsuario({ cerrar, terminado, aviso }) {
             <input className="input" value={v.nombre} onChange={set("nombre")} />
           </Campo>
           <Campo label="Correo corporativo" error={err.email} ancho="completo">
-            <input className="input" type="email" value={v.email} onChange={set("email")} placeholder="admin@ejemplo.cl" />
+            <input className="input" type="email" value={v.email} onChange={set("email")} placeholder="nombre@empresa.cl" />
           </Campo>
           <Campo label="Rol" error={err.rolId} ancho="completo">
             <select className="input" value={v.rolId} onChange={set("rolId")}>

@@ -8,7 +8,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FolderClosed, Plus, Upload, Download, Trash2, ChevronLeft, FileText, Search, FolderDown, Pencil, Eye, X } from "lucide-react";
-import { PageHead, Empty, fmtFecha, leerBase64, clicable, VistaPrevia } from "./_comun.jsx";
+import { PageHead, Empty, fmtFecha, leerBase64, clicable, VistaPrevia, useGuardado } from "./_comun.jsx";
 import { api, puede, pesoLegible, formatoLegible, descargarZipLiquidacion, confirmarDescargaMasiva } from "../datos.js";
 
 /** Búsqueda sin mayúsculas ni tildes: "liquidacion" encuentra "LIQUIDACIÓN". */
@@ -16,7 +16,7 @@ const norm = (s) => String(s ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, 
 
 export default function Liquidaciones({ aviso }) {
   const [lotes, setLotes] = useState(null);
-  const [loteId, setLoteId] = useState(null);
+  const [loteId, setLoteId] = useGuardado("liq.lote", null);
   const [detalle, setDetalle] = useState(null);
   const [creando, setCreando] = useState(false);
   const [nombreNuevo, setNombreNuevo] = useState("");
@@ -65,7 +65,7 @@ export default function Liquidaciones({ aviso }) {
   }, []);
 
   useEffect(() => { cargarLotes().catch((e) => aviso(e.message)); }, [cargarLotes]);
-  useEffect(() => { if (loteId) cargarDetalle(loteId).catch((e) => aviso(e.message)); }, [loteId, cargarDetalle]);
+  useEffect(() => { if (loteId) cargarDetalle(loteId).catch((e) => { aviso(e.message); setLoteId(null); }); /* el lote recordado pudo haberse borrado */ }, [loteId, cargarDetalle]);
 
   const crearLote = async () => {
     if (!nombreNuevo.trim()) return;
@@ -126,6 +126,36 @@ export default function Liquidaciones({ aviso }) {
   };
 
   const [verArchivo, setVerArchivo] = useState(null);
+  const reemplazarArchivo = async (a, file) => {
+    if (!file) return;
+    if (!confirm(`¿Reemplazar «${a.nombreArchivo}» por «${file.name}»?`)) return;
+    try {
+      await api.reemplazarArchivoLiquidacion(loteId, a.id, { base64: await leerBase64(file), nombre: file.name, mime: file.type });
+      aviso("Archivo reemplazado");
+      await Promise.all([cargarDetalle(loteId), cargarLotes()]);
+    } catch (e) { aviso(e.detail ?? e.message); }
+  };
+
+  const renombrarArchivo = async (a) => {
+    const nombre = prompt("Nuevo nombre del archivo:", a.nombreArchivo)?.trim();
+    if (!nombre || nombre === a.nombreArchivo) return;
+    try {
+      await api.renombrarArchivoLiquidacion(loteId, a.id, nombre);
+      await cargarDetalle(loteId);
+    } catch (e) { aviso(e.detail ?? e.message); }
+  };
+
+  const moverSeleccion = async (destinoId) => {
+    const destino = lotes?.find((l) => l.id === destinoId);
+    if (!destino || !confirm(`¿Mover ${sel.size} archivo(s) al lote «${destino.nombre}»?`)) return;
+    try {
+      const r = await api.moverArchivosLiquidacion(loteId, { ids: [...sel], destinoId });
+      setSel(new Set());
+      aviso(`${r.movidos} archivo(s) movidos a «${destino.nombre}»`);
+      await Promise.all([cargarDetalle(loteId), cargarLotes()]);
+    } catch (e) { aviso(e.detail ?? e.message); }
+  };
+
   const eliminarArchivo = async (archivoId) => {
     if (!confirm("¿Eliminar este archivo?")) return;
     try {
@@ -133,6 +163,19 @@ export default function Liquidaciones({ aviso }) {
       setSel((s) => { const n = new Set(s); n.delete(archivoId); return n; });
       await Promise.all([cargarDetalle(loteId), cargarLotes()]);
     } catch (e) { aviso(e.message); }
+  };
+
+  const eliminarVarios = async (todos) => {
+    const n = todos ? detalle.archivos.length : sel.size;
+    if (!confirm(todos
+      ? `¿Eliminar TODAS las liquidaciones de este lote (${n})? No se puede deshacer; después podrás cargar otras.`
+      : `¿Eliminar las ${n} liquidaciones seleccionadas? No se puede deshacer.`)) return;
+    try {
+      const r = await api.eliminarArchivosLiquidacion(loteId, todos ? { todos: true } : { ids: [...sel] });
+      setSel(new Set());
+      aviso(`${r.eliminados} liquidaciones eliminadas`);
+      await Promise.all([cargarDetalle(loteId), cargarLotes()]);
+    } catch (e) { aviso(e.detail ?? e.message); }
   };
 
   // ── Detalle de un lote ──────────────────────────────────────────────────
@@ -192,6 +235,23 @@ export default function Liquidaciones({ aviso }) {
               <button className="btn btn--sm" disabled={!sel.size || bajando} onClick={() => bajarZip(true)}>
                 <Download size={14} /> Descargar selección{sel.size ? ` (${sel.size})` : ""}
               </button>
+              {puede("liq.crear") && (
+                <select className="input" style={{ width: 170, height: 32 }} disabled={!sel.size} value="" aria-label="Mover selección a otro lote"
+                  onChange={(e) => e.target.value && moverSeleccion(e.target.value)}>
+                  <option value="">Mover a…</option>
+                  {(lotes ?? []).filter((l) => l.id !== loteId).map((l) => <option key={l.id} value={l.id}>{l.nombre}</option>)}
+                </select>
+              )}
+              {puede("liq.eliminar") && (
+                <>
+                  <button className="btn btn--sm btn--quiet" style={{ color: "var(--red)" }} disabled={!sel.size} onClick={() => eliminarVarios(false)}>
+                    <Trash2 size={14} /> Eliminar selección{sel.size ? ` (${sel.size})` : ""}
+                  </button>
+                  <button className="btn btn--sm btn--quiet" style={{ color: "var(--red)" }} onClick={() => eliminarVarios(true)}>
+                    <Trash2 size={14} /> Vaciar lote
+                  </button>
+                </>
+              )}
               <button className="btn btn--sm btn--ink" disabled={bajando} onClick={() => bajarZip(false)}>
                 <FolderDown size={14} /> {bajando ? "Preparando ZIP…" : "Descargar lote (ZIP)"}
               </button>
@@ -231,6 +291,17 @@ export default function Liquidaciones({ aviso }) {
                         <button className="btn btn--sm btn--quiet" title="Descargar" onClick={(e) => { e.stopPropagation(); descargar(a.id); }}>
                           <Download size={13} />
                         </button>
+                        {puede("liq.crear") && (
+                          <>
+                            <button className="btn btn--sm btn--quiet" title="Renombrar" onClick={(e) => { e.stopPropagation(); renombrarArchivo(a); }}>
+                              <Pencil size={13} />
+                            </button>
+                            <label className="btn btn--sm btn--quiet" title="Reemplazar archivo" onClick={(e) => e.stopPropagation()}>
+                              <Upload size={13} />
+                              <input type="file" style={{ display: "none" }} onChange={(e) => { reemplazarArchivo(a, e.target.files[0]); e.target.value = ""; }} />
+                            </label>
+                          </>
+                        )}
                         {puede("liq.eliminar") && (
                           <button className="btn btn--sm btn--quiet" style={{ color: "var(--red)" }}
                             onClick={(e) => { e.stopPropagation(); eliminarArchivo(a.id); }}>

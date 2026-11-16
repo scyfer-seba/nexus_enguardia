@@ -110,7 +110,7 @@ const LECTORES: Record<string, Lector> = {
              d."fechaRevision" AS "fechaRevision"
         FROM documentos_sgi d
         JOIN procesos_sgi p ON p.id = d."procesoId"
-       WHERE d.estado IN ('VIGENTE','PROXIMO_A_REVISION')
+       WHERE d.estado = 'APROBADO'
        ORDER BY d.codigo
        LIMIT 5000
     `);

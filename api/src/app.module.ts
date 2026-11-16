@@ -17,7 +17,7 @@ import { AuditoriasModule } from './modules/auditorias/auditorias.module';
 import { GeneradorModule } from './modules/generador/generador.module';
 import { ReportesModule } from './modules/reportes/reportes.module';
 import { LiquidacionesModule } from './modules/liquidaciones/liquidaciones.module';
-import { PronexoModule } from './modules/pronexo/pronexo.module';
+import { EnviosModule } from './modules/envios/envios.module';
 
 @Module({
   imports: [
@@ -35,7 +35,7 @@ import { PronexoModule } from './modules/pronexo/pronexo.module';
     GeneradorModule,
     ReportesModule,
     LiquidacionesModule,
-    PronexoModule,
+    EnviosModule,
     // RetencionModule: eliminado por completo (backend + permisos + tablas),
     // ver GUARDIA-CORE.md ronda 16 sep.
   ],

@@ -75,6 +75,18 @@ async function bootstrap() {
   );
   app.use(cookieParser());
 
+  // Freno global por IP (además del de login): 600 peticiones por minuto.
+  // ponytail: en memoria y por proceso; basta con una sola API.
+  const golpes = new Map<string, { n: number; hasta: number }>();
+  app.use((req: any, res: any, next: any) => {
+    const ahora = Date.now();
+    const g = golpes.get(req.ip);
+    if (!g || g.hasta < ahora) golpes.set(req.ip, { n: 1, hasta: ahora + 60_000 });
+    else if (++g.n > 600) return res.status(429).json({ code: 'demasiadas_peticiones', detail: 'Demasiadas peticiones. Espera un minuto.' });
+    if (golpes.size > 5000) for (const [k, v] of golpes) if (v.hasta < ahora) golpes.delete(k);
+    next();
+  });
+
   // El refresh vive en cookie httpOnly; CORS con credenciales solo para el
   // origen del frontend, nunca '*'.
   app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:8000', credentials: true });
@@ -83,7 +95,7 @@ async function bootstrap() {
   app.useGlobalInterceptors(new TimeoutInterceptor());
 
   const puerto = Number(process.env.PORT ?? 3000);
-  await app.listen(puerto);
+  await app.listen(puerto, process.env.API_HOST ?? '127.0.0.1'); // solo este equipo; API_HOST=0.0.0.0 para abrirla
   console.log(`API ENGUARDIA escuchando en http://localhost:${puerto}`);
 }
 

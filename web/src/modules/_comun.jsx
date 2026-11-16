@@ -4,6 +4,21 @@
  */
 import React, { useEffect, useRef, useState } from "react";
 
+/**
+ * Como `useState`, pero el valor sobrevive a una recarga de la página (queda en
+ * `sessionStorage`, que es por pestaña): así F5 devuelve al mismo sector.
+ */
+export function useGuardado(clave, inicial) {
+  const k = "eg:" + clave;
+  const [v, setV] = useState(() => {
+    try { const s = sessionStorage.getItem(k); return s == null ? inicial : JSON.parse(s); } catch { return inicial; }
+  });
+  useEffect(() => {
+    try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento: no se recuerda */ }
+  }, [k, v]);
+  return [v, setV];
+}
+
 export function PageHead({ eyebrow, title, sub, children }) {
   return (
     <div className="pagehead">

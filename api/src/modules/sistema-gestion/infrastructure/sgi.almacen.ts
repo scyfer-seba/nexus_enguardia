@@ -55,7 +55,9 @@ export class S3AlmacenSgi implements AlmacenSgi {
       new GetObjectCommand({
         Bucket: this.bucket,
         Key: clave,
-        ResponseContentDisposition: `attachment; filename="${nombreArchivo.replace(/[^\w.\- ]/g, '_').slice(0, 160)}"`,
+        // filename (ASCII, para navegadores viejos) + filename* (UTF-8): conserva tildes y la Ñ del nombre.
+        ResponseContentDisposition:
+          `attachment; filename="${nombreArchivo.replace(/[^\w.\- ]/g, '_').slice(0, 160)}"; filename*=UTF-8''${encodeURIComponent(nombreArchivo.slice(0, 160))}`,
       }),
       { expiresIn: VIDA_URL_DESCARGA },
     );

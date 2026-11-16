@@ -52,7 +52,6 @@ model Tenant {
   documentosGenerados GeneratedDocument[]
   lotesLiquidacion    LoteLiquidacion[]
   archivosLiquidacion ArchivoLiquidacion[]
-  pronexoItems        PronexoItem[]
 
   @@map("tenants")
 }
@@ -246,6 +245,9 @@ model TipoDocumento {
   diasAlerta         Int[]   @default([60, 30, 15, 7, 1])
   critico            Boolean @default(false)
   activo             Boolean @default(true)
+  /// Vigencia fija en meses desde la emisión (prevención = 12, charla de accesos = 6). Si viene la emisión y no el
+  /// vencimiento, la carga lo calcula. null = sin regla fija.
+  vigenciaMeses      Int?
   /// "Renovable": el tipo lleva vencimiento y avisos, pero la fecha NO es
   /// obligatoria al cargarlo (un contrato indefinido que luego un anexo acota).
   /// Con `requiereVencimiento=true` + esto, la fecha es opcional.
@@ -254,6 +256,10 @@ model TipoDocumento {
   /// ellas, además de lo que pida el cargo. Vacío = ninguna instalación lo
   /// pide por sí misma. Columna añadida por ALTER (ver sql/), no por db push.
   instalacionesSolicitan String[] @default([])
+  /// Se pide cada mes: cada período es su propio documento (metadatos.periodo
+  /// 'AAAA-MM') y la plataforma genera la exigencia el primer día hábil del mes.
+  /// Columna añadida por ALTER (sql/05-periodos.sql), no por db push.
+  periodico          Boolean @default(false)
 
   tenant     Tenant      @relation(fields: [tenantId], references: [id])
   documentos Documento[]
@@ -405,11 +411,18 @@ model DocumentoSgi {
   /// Prefijo por tipo + proceso + correlativo de 3 dígitos: PR-SEG-001.
   codigo             String
   version            String
-  /// BORRADOR | EN_REVISION | APROBADO | VIGENTE | PROXIMO_A_REVISION | OBSOLETO | NO_CONFORME
+  /// EN_PROCESO | PARA_FIRMA | APROBADO
   estado             String
   tipo               String
   titulo             String
   procesoId          String    @db.Uuid
+  /// Capítulo (1-8) en sistemas organizados por capítulos (ISO 18788); null en el resto.
+  capitulo           Int?
+  /// Oficio de aprobación firmado por el Gerente General: número correlativo por año (GOS-001/2026).
+  oficioNumero       Int?
+  oficioAnio         Int?
+  firmadoEn          DateTime?
+  firmadoPorId       String?   @db.Uuid
   /// Quien elabora no puede aprobar: la segregación de funciones la hace
   /// cumplir la entidad de dominio, no la base.
   elaboradoPorId     String?   @db.Uuid
@@ -430,7 +443,8 @@ model DocumentoSgi {
   proceso      ProcesoSgi                    @relation(fields: [procesoId], references: [id])
   enRequisitos RequisitoAuditoriaDocumento[]
 
-  @@unique([tenantId, codigo, version])
+  @@unique([tenantId, procesoId, codigo, version])
+  @@unique([tenantId, oficioAnio, oficioNumero])
   @@index([tenantId, estado])
   @@index([tenantId, fechaRevision])
   @@map("documentos_sgi")
@@ -603,28 +617,6 @@ model LoteLiquidacion {
   @@map("lotes_liquidacion")
 }
 
-// Pronexo es una lista de trabajo independiente: no se enlaza a Trabajador ni
-// a Documento (ver PRONEXO.md). `persona` y `documento` son texto libre que
-// RR.HH./Prevención cargan a mano, no referencias al resto de la plataforma.
-model PronexoItem {
-  id            String    @id @default(uuid()) @db.Uuid
-  tenantId      String    @db.Uuid
-  persona       String
-  documento     String
-  categoria     String
-  estado        String    @default("PENDIENTE")
-  fechaLimite   DateTime? @db.Date
-  observacion   String?
-  creadoPorId   String?   @db.Uuid
-  createdAt     DateTime  @default(now())
-  actualizadoAt DateTime  @default(now()) @updatedAt
-  deletedAt     DateTime?
-
-  tenant Tenant @relation(fields: [tenantId], references: [id])
-
-  @@index([tenantId, deletedAt, estado])
-  @@map("pronexo_items")
-}
 
 model ArchivoLiquidacion {
   id            String   @id @default(uuid()) @db.Uuid

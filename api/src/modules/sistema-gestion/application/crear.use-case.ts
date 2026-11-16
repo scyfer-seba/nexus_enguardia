@@ -25,7 +25,7 @@ export class CrearDocumentoSgiUseCase {
       throw new NotFoundException({ code: 'proceso_inexistente', detail: 'Ese proceso del SGI no existe.' });
     }
 
-    const correlativo = dto.correlativo ?? (await this.repo.siguienteCorrelativo());
+    const correlativo = dto.correlativo ?? (await this.repo.siguienteCorrelativo(dto.procesoId));
 
     const doc = DocumentoSgi.crear({
       id: randomUUID(),
@@ -40,10 +40,10 @@ export class CrearDocumentoSgiUseCase {
       referenciaLegal: dto.referenciaLegal ?? null,
     });
 
-    if (dto.correlativo && (await this.repo.porCodigo(doc.codigo))) {
-      throw new ConflictException({ code: 'codigo_existente', detail: `Ya existe un documento con el código ${doc.codigo}.` });
+    if (dto.correlativo && (await this.repo.porCodigo(doc.codigo, dto.procesoId))) {
+      throw new ConflictException({ code: 'codigo_existente', detail: `Ya existe un documento con el código ${doc.codigo} en este sistema.` });
     }
-    await this.repo.crear(doc);
+    await this.repo.crear(doc, dto.capitulo);
     return { id: doc.id, codigo: doc.codigo, version: doc.version, estado: doc.estado };
   }
 }

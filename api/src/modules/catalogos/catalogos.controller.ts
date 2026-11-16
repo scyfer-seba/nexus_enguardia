@@ -2,6 +2,7 @@ import { Controller, Get, UseGuards } from '@nestjs/common';
 import { PermisosGuard, Requiere } from '../../common/rbac/permisos.guard';
 import { PERMISOS } from '../../../packages/domain/documentos.schema';
 import { PrismaService } from '../../common/tenant/prisma.service';
+import { contextoActual } from '../../common/tenant/contexto';
 
 /**
  * Catálogos que la interfaz necesita para poblar selectores y filtros.
@@ -19,6 +20,8 @@ export class CatalogosController {
   @Get()
   @Requiere(PERMISOS.PERSONAL_VER)
   async todos() {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: contextoActual().tenantId }, select: { config: true } });
+    const declarados: string[] = Array.isArray((tenant?.config as any)?.clientes) ? (tenant!.config as any).clientes : [];
     return this.prisma.enTenant(async (tx) => {
       const [instalaciones, cargos, tipos, usuarios] = await Promise.all([
         tx.instalacion.findMany({
@@ -38,7 +41,7 @@ export class CatalogosController {
           orderBy: { nombre: 'asc' },
           select: {
             id: true, clave: true, nombre: true, categoria: true,
-            requiereVencimiento: true, vencimientoOpcional: true, critico: true, diasAlerta: true,
+            requiereVencimiento: true, vencimientoOpcional: true, periodico: true, critico: true, diasAlerta: true,
             instalacionesSolicitan: true,
           },
         }),
@@ -49,7 +52,11 @@ export class CatalogosController {
         }),
       ]);
 
+      // Clientes = los creados a mano (aunque aún no tengan instalaciones) + los que ya citan las instalaciones.
+      const clientes = [...new Set([...declarados, ...instalaciones.map((i) => i.cliente).filter((c): c is string => !!c)])]
+        .sort((a, b) => a.localeCompare(b, 'es'));
       return {
+        clientes,
         instalaciones,
         cargos,
         tipos,

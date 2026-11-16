@@ -144,48 +144,8 @@ export const PERMISOS = {
   LIQ_CREAR: 'liq.crear',
   LIQ_ELIMINAR: 'liq.eliminar',
 
-  // ─── Pronexo: control de carga documental a la plataforma del cliente ───
-  PRONEXO_VER: 'pronexo.ver',
-  PRONEXO_EDITAR: 'pronexo.editar',
-  PRONEXO_EXPORTAR: 'pronexo.exportar',
+  // ─── Cargar información (envío de archivos entre usuarios) ──────────────
+  ENVIO_USAR: 'envio.usar',
+
 } as const;
 export type Permiso = (typeof PERMISOS)[keyof typeof PERMISOS];
-
-// ─── Pronexo ────────────────────────────────────────────────────────────
-
-/**
- * Pronexo es una lista de trabajo INDEPENDIENTE del resto de la plataforma
- * (ver PRONEXO.md): no referencia `Trabajador` ni `Documento`, vive en su
- * propia tabla (`pronexo_items`) y se carga a mano, persona por persona y
- * documento por documento, según lo que pida el cliente Pronexo.
- */
-export const EstadoPronexo = {
-  PENDIENTE: 'PENDIENTE',
-  EN_REVISION: 'EN_REVISION',
-  CARGADO: 'CARGADO',
-} as const;
-export type EstadoPronexo = (typeof EstadoPronexo)[keyof typeof EstadoPronexo];
-
-export const crearPronexoSchema = z.object({
-  persona: z.string().trim().min(1).max(200),
-  documento: z.string().trim().min(1).max(200),
-  categoria: z.string().trim().min(1).max(60),
-  fechaLimite: z.coerce.date().optional().nullable(),
-  observacion: z.string().trim().max(500).optional().nullable(),
-});
-export type CrearPronexoDTO = z.infer<typeof crearPronexoSchema>;
-
-export const actualizarPronexoSchema = z.object({
-  estado: z.nativeEnum(EstadoPronexo),
-  fechaLimite: z.coerce.date().optional().nullable(),
-  observacion: z.string().trim().max(500).optional().nullable(),
-});
-export type ActualizarPronexoDTO = z.infer<typeof actualizarPronexoSchema>;
-
-export const listarPronexoSchema = z.object({
-  categoria: z.string().trim().max(60).optional(),
-  estado: z.nativeEnum(EstadoPronexo).optional(),
-  soloPendientes: z.coerce.boolean().default(false),
-  q: z.string().trim().max(120).optional(),
-});
-export type ListarPronexoDTO = z.infer<typeof listarPronexoSchema>;

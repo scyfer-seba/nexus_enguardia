@@ -10,7 +10,7 @@ import { estadoRequisito, nivelPreparacion, type RequisitoConDocs } from '../src
 const AUDITORIA = new Date(2025, 5, 1);
 
 const doc = (over: Partial<RequisitoConDocs['documentos'][number]> = {}) => ({
-  estadoSgi: 'VIGENTE',
+  estadoSgi: 'APROBADO',
   aprobadoPorId: '00000000-0000-4000-8000-00000000000a',
   fechaRevision: new Date(2026, 0, 1),
   ...over,
@@ -32,27 +32,26 @@ describe('estadoRequisito', () => {
     expect(estadoRequisito(req({ documentosEsperados: 2, documentos: [doc()] }), AUDITORIA)).toBe('PENDIENTE');
   });
 
-  it('evidencia OBSOLETA o NO_CONFORME ⇒ NO_CONFORME aunque esté marcado COMPLETADO', () => {
+  it('evidencia que no está APROBADA ⇒ NO_CONFORME aunque esté marcado COMPLETADO', () => {
+    for (const estadoSgi of ['EN_PROCESO', 'PARA_FIRMA']) {
+      expect(
+        estadoRequisito(req({ estadoManual: 'COMPLETADO', documentos: [doc({ estadoSgi })] }), AUDITORIA),
+      ).toBe('NO_CONFORME');
+    }
+  });
+
+  it('evidencia sin aprobador registrado ⇒ NO_CONFORME', () => {
     expect(
-      estadoRequisito(req({ estadoManual: 'COMPLETADO', documentos: [doc({ estadoSgi: 'OBSOLETO' })] }), AUDITORIA),
-    ).toBe('NO_CONFORME');
-    expect(
-      estadoRequisito(req({ estadoManual: 'COMPLETADO', documentos: [doc({ estadoSgi: 'NO_CONFORME' })] }), AUDITORIA),
+      estadoRequisito(req({ estadoManual: 'COMPLETADO', documentos: [doc({ aprobadoPorId: null })] }), AUDITORIA),
     ).toBe('NO_CONFORME');
   });
 
-  it('evidencia sin aprobar ⇒ NO_CONFORME', () => {
-    expect(
-      estadoRequisito(req({ estadoManual: 'COMPLETADO', documentos: [doc({ estadoSgi: 'EN_REVISION', aprobadoPorId: null })] }), AUDITORIA),
-    ).toBe('NO_CONFORME');
-  });
-
-  it('documento que caduca ANTES de la auditoría ⇒ NO_CONFORME aunque hoy esté vigente', () => {
-    // El documento está VIGENTE y aprobado, pero su revisión vence el 2025-05-25,
+  it('documento que caduca ANTES de la auditoría ⇒ NO_CONFORME aunque hoy esté aprobado', () => {
+    // El documento está APROBADO, pero su revisión vence el 2025-05-25,
     // una semana antes de la auditoría del 2025-06-01.
     const r = req({
       estadoManual: 'COMPLETADO',
-      documentos: [doc({ estadoSgi: 'VIGENTE', fechaRevision: new Date(2025, 4, 25) })],
+      documentos: [doc({ fechaRevision: new Date(2025, 4, 25) })],
     });
     expect(estadoRequisito(r, AUDITORIA)).toBe('NO_CONFORME');
   });

@@ -153,7 +153,7 @@ export default function Auditorias({ aviso }) {
 }
 
 /** Alta de un proceso de auditoría: el backend crea un requisito por cada
- *  documento SGI en estado VIGENTE. */
+ *  documento SGI en estado APROBADO. */
 function FormProceso({ cerrar, terminado, aviso }) {
   const hoy = new Date().toISOString().slice(0, 10);
   const [codigo, setCodigo] = useState("");
@@ -178,7 +178,7 @@ function FormProceso({ cerrar, terminado, aviso }) {
         <div className="drawer-h">
           <div className="grow"><div className="eyebrow">Auditorías</div>
             <h2 style={{ fontSize: 17, marginTop: 4 }}>Nuevo proceso de auditoría</h2>
-            <div className="sub" style={{ marginTop: 3 }}>Se añade un ítem por cada documento del SGI en estado VIGENTE.</div></div>
+            <div className="sub" style={{ marginTop: 3 }}>Se añade un ítem por cada documento del SGI en estado APROBADO.</div></div>
           <button className="btn btn--icon btn--quiet" onClick={cerrar} aria-label="Cerrar"><X size={17} /></button>
         </div>
         <div className="drawer-b" style={{ display: "flex", flexDirection: "column", gap: 12 }}>

@@ -8,15 +8,7 @@
  */
 import { z } from 'zod';
 
-export const ESTADOS_SGI = [
-  'BORRADOR',
-  'EN_REVISION',
-  'APROBADO',
-  'VIGENTE',
-  'PROXIMO_A_REVISION',
-  'OBSOLETO',
-  'NO_CONFORME',
-] as const;
+export const ESTADOS_SGI = ['EN_PROCESO', 'PARA_FIRMA', 'APROBADO'] as const;
 export type EstadoSgi = (typeof ESTADOS_SGI)[number];
 
 /**
@@ -36,6 +28,7 @@ export const PREFIJO_TIPO = {
   formulario: 'FO',
   mapa: 'FL',
   externo: 'DE',
+  lista: 'LIS',
 } as const;
 /** Etiquetas para mostrar (la clave es lo que se guarda). */
 export const ETIQUETA_TIPO: Record<keyof typeof PREFIJO_TIPO, string> = {
@@ -50,6 +43,7 @@ export const ETIQUETA_TIPO: Record<keyof typeof PREFIJO_TIPO, string> = {
   formulario: 'Formulario / Lista',
   mapa: 'Mapa / Flujo / Esquema',
   externo: 'Documento externo',
+  lista: 'Lista',
 };
 /** Áreas o sistemas responsables (el segundo bloque del código). */
 export const AREAS_SGI: [string, string][] = [
@@ -57,6 +51,7 @@ export const AREAS_SGI: [string, string][] = [
   ['POV', 'Post Venta'], ['PARA', 'Procesos de Apoyo'], ['GOS', 'Sistema de Gestión de OSP'],
   ['OPE', 'Operacional'], ['ADM', 'Administrativo'], ['REG', 'Regulatorio'],
   ['ING', 'Ingeniería'], ['PRO', 'Proyectos'], ['SER', 'Servicios'],
+  ['OSP', 'Operaciones de Seguridad Privada'],
 ];
 export type TipoSgi = keyof typeof PREFIJO_TIPO;
 export const TIPOS_SGI = Object.keys(PREFIJO_TIPO) as [TipoSgi, ...TipoSgi[]];
@@ -87,10 +82,26 @@ export const crearDocumentoSgiSchema = z.object({
   elaboradoPorId: z.string().uuid().optional(),
   /** Área del código (GOS, OPE…). Si falta, se usa el código del sistema. */
   area: z.enum(AREAS_SGI.map((a) => a[0]) as [string, ...string[]]).optional(),
-  /** Solo para documentos que ya traen número (carga de originales). Normalmente lo asigna el sistema. */
+  /** Número elegido entre los que ofrece `GET /v1/sgi/correlativos`; si falta, el siguiente libre. */
   correlativo: z.coerce.number().int().min(1).max(999).optional(),
+  /** Capítulo (1-8) en sistemas por capítulos como ISO 18788. */
+  capitulo: z.coerce.number().int().min(1).max(8).optional(),
 });
 export type CrearDocumentoSgiDTO = z.infer<typeof crearDocumentoSgiSchema>;
+
+/** Campos editables de un documento. `tipo`, `area` y `correlativo` recomponen el código (PR-GOS-001); la versión no cambia. */
+export const editarDocumentoSgiSchema = z.object({
+  titulo: z.string().trim().min(3).max(180).optional(),
+  cicloRevisionMeses: z.coerce.number().int().min(1).max(120).optional(),
+  /** AAAA-MM-DD; null la borra. */
+  fechaRevision: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida').nullable().optional(),
+  referenciaLegal: z.string().trim().max(180).nullable().optional(),
+  capitulo: z.coerce.number().int().min(1).max(8).nullable().optional(),
+  tipo: z.enum(TIPOS_SGI).optional(),
+  area: z.enum(AREAS_SGI.map((a) => a[0]) as [string, ...string[]]).optional(),
+  correlativo: z.coerce.number().int().min(1).max(999).optional(),
+});
+export type EditarDocumentoSgiDTO = z.infer<typeof editarDocumentoSgiSchema>;
 
 export const listarSgiSchema = z.object({
   procesoId: z.string().uuid().optional(),
@@ -103,10 +114,9 @@ export type ListarSgiDTO = z.infer<typeof listarSgiSchema>;
 
 /**
  * Transiciones "sin firma": no comprometen la validez del documento, así que
- * las cubre SGI_CREAR. Aprobar, publicar y obsoletizar tienen endpoint y
- * permiso propios (SGI_APROBAR / SGI_PUBLICAR / SGI_OBSOLETIZAR).
+ * las cubre SGI_CREAR. Aprobar tiene endpoint y permiso propios (SGI_APROBAR).
  */
-export const TRANSICIONES_SUAVES = ['EN_REVISION', 'BORRADOR', 'NO_CONFORME', 'PROXIMO_A_REVISION'] as const;
+export const TRANSICIONES_SUAVES = ['EN_PROCESO', 'PARA_FIRMA'] as const;
 
 export const transicionSuaveSgiSchema = z.object({
   destino: z.enum(TRANSICIONES_SUAVES),

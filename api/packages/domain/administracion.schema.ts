@@ -112,6 +112,8 @@ export const tipoDocumentoSchema = z.object({
   critico: z.boolean().default(false),
   diasAlerta: diasAlertaSchema.default([60, 30, 15, 7, 1]),
   activo: z.boolean().default(true),
+  /** Se solicita cada mes (asistencia, liquidación, Previred): un documento por período. */
+  periodico: z.boolean().default(false),
   /** IDs de instalaciones que exigen este tipo a su dotación. */
   instalacionesSolicitan: z.array(z.string().uuid()).max(500).default([]),
 });
@@ -121,7 +123,13 @@ export const editarTipoDocumentoSchema = tipoDocumentoSchema.partial().omit({ cl
 // ─── Administración ─────────────────────────────────────────────────────────
 
 /** La contraseña la fija el administrador al invitar; no hay correo transaccional. */
-export const claveUsuarioSchema = z.string().trim().min(8, 'Mínimo 8 caracteres').max(128);
+export const claveUsuarioSchema = z
+  .string()
+  .trim()
+  .min(12, 'Mínimo 12 caracteres')
+  .max(128)
+  .regex(/[A-Za-z]/, 'Debe incluir letras')
+  .regex(/\d/, 'Debe incluir números');
 
 export const crearUsuarioSchema = z.object({
   nombre: texto(2, 120),

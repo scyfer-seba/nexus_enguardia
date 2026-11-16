@@ -2,56 +2,51 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { createTransport, type Transporter } from 'nodemailer';
 import type SMTPPool from 'nodemailer/lib/smtp-pool';
 import type { EnvioCorreo } from '../domain/puertos';
-import type { Aviso } from '../application/evaluar-vencimientos.use-case';
+import type { AvisoDocumento } from '../application/evaluar-vencimientos.use-case';
 
 /**
- * Envío real por SMTP. Sirve igual para SES, Resend, Postmark o cualquier
- * proveedor con endpoint SMTP: se configura por URL y no hay SDK propietario
- * atado al código.
+ * Envío real por SMTP (Titan Mail, Google Workspace, SES, Resend…): se
+ * configura por URL y no hay SDK propietario atado al código.
  *
- *   SMTP_URL=smtps://usuario:clave@email-smtp.us-east-1.amazonaws.com:465
- *   CORREO_DESDE="ENGUARDIA SPA <alertas@ejemplo.cl>"
+ *   SMTP_URL=smtps://usuario%40ejemplo.cl:CLAVE@smtp.titan.email:465
+ *   CORREO_DESDE="Nexus Core · ENGUARDIA <admin@ejemplo.cl>"
  *
- * Sobre entregabilidad, que es donde muere este tipo de correo:
+ * El remitente debe ser el mismo buzón con el que se inicia sesión (o un
+ * alias suyo): Titan rechaza o reescribe un remitente ajeno. La `@` del usuario
+ * va como %40 en la URL.
  *
- *   · El dominio del remitente debe tener SPF, DKIM y DMARC publicados. Sin
- *     DKIM, Gmail y Outlook mandan el digesto a spam y el sistema deja de
- *     cumplir su única función. La firma DKIM la pone el proveedor.
- *   · El remitente NO puede ser un Gmail o Outlook gratuito: DMARC de esos
- *     dominios rechaza el envío desde terceros.
- *   · `List-Unsubscribe` no se incluye a propósito: esto es correo
- *     transaccional obligatorio para el trabajo de quien lo recibe, no
- *     marketing. Incluirlo invitaría a que RR.HH. se dé de baja de la única
- *     alerta que impide una multa.
+ * Entregabilidad: el dominio del remitente tiene que tener SPF y DKIM
+ * publicados (Titan lo hace al conectar el dominio). Sin `List-Unsubscribe` a
+ * propósito: es correo operativo, no marketing.
  */
 @Injectable()
 export class CorreoSmtp implements EnvioCorreo, OnModuleDestroy {
   private readonly log = new Logger('CorreoSmtp');
-  private readonly desde = process.env.CORREO_DESDE ?? 'ENGUARDIA SPA <alertas@ejemplo.cl>';
+  private readonly desde = process.env.CORREO_DESDE ?? 'Nexus Core <admin@ejemplo.cl>';
   private readonly transporte: Transporter = createTransport(opcionesSmtp(process.env.SMTP_URL));
 
-  async enviarDigesto(aviso: Aviso): Promise<void> {
-    const criticos = aviso.documentos.filter((d) => d.critico).length;
-    const asunto = criticos
-      ? `${criticos} documento(s) crítico(s) por vencer · ${aviso.documentos.length} en total`
-      : `${aviso.documentos.length} documento(s) por vencer`;
+  async enviarAviso(a: AvisoDocumento): Promise<void> {
+    const dias = a.diasRestantes === 0 ? 'vence hoy' : a.diasRestantes === 1 ? 'vence mañana' : `vence en ${a.diasRestantes} días`;
+    const asunto = `${a.prueba ? '[PRUEBA] ' : ''}Documento por vencer: ${a.tipo} · ${a.trabajador} (${dias})`;
+    await this.enviar({ to: a.para, subject: asunto, text: avisoEnTexto(a, dias), html: avisoEnHtml(a, dias, asunto) }, `aviso de ${a.tipo} (${a.trabajador})`);
+  }
 
+  async enviarPrueba(destinatarios: string[]): Promise<void> {
+    const asunto = 'Correo de prueba · Alertas por documentación en período de vencimiento';
+    const texto = 'Este es un correo de prueba para las alertas por documentación en período de vencimiento.';
+    await this.enviar(
+      { to: destinatarios, subject: asunto, text: texto, html: marco(asunto, `<p style="margin:0 0 8px;font-size:15px;">Correo de prueba</p><p style="margin:0;font-size:14px;color:#67676F;">${escapar(texto)}</p>`) },
+      'correo de prueba',
+    );
+  }
+
+  private async enviar(msg: { to: string[]; subject: string; text: string; html: string }, que: string) {
     try {
-      await this.transporte.sendMail({
-        from: this.desde,
-        to: `${aviso.responsableNombre} <${aviso.responsableEmail}>`,
-        subject: asunto,
-        // Se manda texto y HTML. El texto no es un adorno: los filtros
-        // antispam penalizan el correo que solo trae HTML.
-        text: enTexto(aviso),
-        html: enHtml(aviso, asunto),
-        headers: { 'X-Entity-Ref-ID': `enguardia-digesto-${new Date().toISOString().slice(0, 10)}` },
-      });
+      // Texto y HTML: los filtros antispam penalizan el correo que solo trae HTML.
+      await this.transporte.sendMail({ from: this.desde, ...msg, to: msg.to.join(', ') });
     } catch (e: any) {
-      // Se relanza: el caso de uso solo marca las alertas como enviadas si el
-      // envío terminó bien. Un fallo aquí deja la alerta PENDIENTE y el
-      // siguiente ciclo lo reintenta, que es lo correcto.
-      this.log.error(`No se pudo enviar el digesto a ${aviso.responsableEmail}: ${e?.message ?? e}`);
+      // Se relanza: el caso de uso deja la alerta PENDIENTE y reintenta en la siguiente corrida.
+      this.log.error(`No se pudo enviar el ${que}: ${e?.message ?? e}`);
       throw e;
     }
   }
@@ -62,13 +57,9 @@ export class CorreoSmtp implements EnvioCorreo, OnModuleDestroy {
 }
 
 /**
- * Traduce `SMTP_URL` a opciones de transporte.
- *
- * `createTransport` acepta una URL suelta, pero esa sobrecarga espera
- * `SMTPTransport.Options`, que no incluye `pool`; el pool vive en
- * `SMTPPool.Options`, cuya sobrecarga no admite cadenas. Mezclarlas no
- * compila. Parsear aquí evita esa ambigüedad y, de paso, permite fallar al
- * arrancar con un mensaje útil en vez de en el primer envío.
+ * Traduce `SMTP_URL` a opciones de transporte. Se parsea aquí (y no se pasa la
+ * URL suelta a nodemailer) porque la sobrecarga con cadena no admite `pool`, y
+ * así un error de configuración falla al arrancar con un mensaje útil.
  */
 function opcionesSmtp(url?: string): SMTPPool.Options {
   if (!url) {
@@ -79,7 +70,7 @@ function opcionesSmtp(url?: string): SMTPPool.Options {
   try {
     u = new URL(url);
   } catch {
-    throw new Error('SMTP_URL no es una URL válida. Formato: smtps://usuario:clave@servidor:465');
+    throw new Error('SMTP_URL no es una URL válida. Formato: smtps://usuario%40dominio.cl:clave@servidor:465');
   }
 
   const seguro = u.protocol === 'smtps:';
@@ -90,86 +81,89 @@ function opcionesSmtp(url?: string): SMTPPool.Options {
   return {
     host: u.hostname,
     port: Number(u.port) || (seguro ? 465 : 587),
-    // smtps = TLS desde el saludo. smtp:587 = STARTTLS, que nodemailer
-    // negocia solo cuando `secure` es false.
+    // smtps = TLS desde el saludo. smtp:587 = STARTTLS, que nodemailer negocia solo.
     secure: seguro,
-    // El usuario y la clave viajan percent-encoded en la URL: una clave con
-    // '@' o '/' —habitual en las credenciales que genera SES— rompería el
-    // parseo si no se codificara, y aquí hay que devolverla a su forma real.
-    auth: u.username
-      ? { user: decodeURIComponent(u.username), pass: decodeURIComponent(u.password) }
-      : undefined,
-    // Un digesto por responsable: son pocos correos y grandes, así que no
-    // hace falta un pool agresivo, pero sí resistir un corte de red.
+    // Usuario y clave viajan percent-encoded en la URL: se devuelven a su forma real.
+    auth: u.username ? { user: decodeURIComponent(u.username), pass: decodeURIComponent(u.password) } : undefined,
+    // Pocos correos al día: un pool chico basta, pero que resista un corte de red.
     pool: true,
     maxConnections: 2,
     connectionTimeout: 15_000,
   };
 }
 
-const fecha = (d: Date) => new Date(d).toLocaleDateString('es-CL', { day: '2-digit', month: 'short', year: 'numeric' });
+const fecha = (d: Date) => new Date(d).toLocaleDateString('es-CL', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-const enTexto = (a: Aviso) =>
+const avisoEnTexto = (a: AvisoDocumento, dias: string) =>
   [
-    `Hola ${a.responsableNombre}:`,
+    a.prueba ? '[PRUEBA] Correo de prueba con datos de ejemplo.' : 'Aviso preventivo de vencimiento',
     '',
-    `Tienes ${a.documentos.length} documento(s) por vencer bajo tu responsabilidad.`,
+    `Documento: ${a.tipo}${a.critico ? ' (CRITICO)' : ''}`,
+    `Trabajador: ${a.trabajador} - ${a.cargo}${a.instalacion ? ` - ${a.instalacion}` : ''}`,
+    `Vence: ${fecha(a.vence)} (${dias})`,
     '',
-    ...a.documentos.map(
-      (d) =>
-        `${d.critico ? '[CRITICO] ' : ''}${d.nombre} - ${d.trabajador} (${d.instalacion}) - vence ${fecha(d.vence)}, en ${d.diasAntes} dia(s)`,
-    ),
+    'Conviene gestionar la renovacion antes de la fecha: un trabajador con documentacion vencida no deberia entrar a turno.',
     '',
-    'Un trabajador con documentacion vencida no deberia entrar a turno.',
+    a.enlace ? `Ver en la plataforma: ${a.enlace}` : '',
     '',
-    'ENGUARDIA SPA - Plataforma de control documental',
+    'Este es el unico aviso automatico de este documento. Nexus Core - ENGUARDIA',
   ].join('\n');
 
 /**
- * HTML deliberadamente simple: tablas, estilos en línea y sin imágenes
- * externas. Los clientes de correo corporativos ignoran hojas de estilo y
- * bloquean imágenes remotas por omisión; un diseño más elaborado se vería
- * roto justo donde importa.
+ * HTML deliberadamente simple: tablas y estilos en línea, sin imágenes
+ * remotas (los clientes de correo las bloquean y las hojas de estilo se
+ * ignoran). Colores de la plataforma: tinta, rojo de marca y grises.
  */
-const enHtml = (a: Aviso, asunto: string) => `<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><title>${escapar(asunto)}</title></head>
+const marco = (titulo: string, cuerpo: string) => `<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>${escapar(titulo)}</title></head>
 <body style="margin:0;padding:24px;background:#F4F4F5;font-family:Arial,Helvetica,sans-serif;color:#161618;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:620px;margin:0 auto;background:#fff;border:1px solid #E6E6E9;border-radius:12px;">
-    <tr><td style="background:#0B0B0C;padding:18px 22px;border-radius:12px 12px 0 0;">
-      <span style="color:#fff;font-size:19px;font-weight:bold;letter-spacing:.02em;">EN</span><span style="background:#D8232A;color:#fff;font-size:19px;font-weight:bold;padding:2px 6px;">GUARDIA</span>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#fff;border:1px solid #E6E6E9;border-radius:12px;">
+    <tr><td style="background:#D1142B;height:4px;line-height:4px;font-size:0;border-radius:12px 12px 0 0;">&nbsp;</td></tr>
+    <tr><td style="background:#050506;padding:18px 24px;">
+      <span style="color:#fff;font-size:17px;font-weight:bold;letter-spacing:.14em;">NEXUS <span style="color:#D1142B;">CORE</span></span>
+      <span style="color:#9C9CA5;font-size:12px;margin-left:10px;">Gestión documental · ENGUARDIA</span>
     </td></tr>
-    <tr><td style="padding:22px;">
-      <p style="margin:0 0 6px;font-size:15px;">Hola ${escapar(a.responsableNombre)}:</p>
-      <p style="margin:0 0 18px;font-size:14px;color:#67676F;">
-        Tienes <strong>${a.documentos.length} documento(s)</strong> por vencer bajo tu responsabilidad.
-      </p>
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;">
-        ${a.documentos
-          .map(
-            (d) => `<tr>
-          <td style="padding:10px 0;border-bottom:1px solid #F0F0F2;">
-            <strong>${escapar(d.nombre)}</strong>${d.critico ? ' <span style="background:#D8232A;color:#fff;padding:1px 6px;border-radius:4px;font-size:11px;">CRÍTICO</span>' : ''}<br>
-            <span style="color:#67676F;">${escapar(d.trabajador)} · ${escapar(d.instalacion)}</span>
-          </td>
-          <td align="right" style="padding:10px 0;border-bottom:1px solid #F0F0F2;white-space:nowrap;">
-            <strong style="color:${d.diasAntes <= 7 ? '#D8232A' : '#161618'};">${fecha(d.vence)}</strong><br>
-            <span style="color:#9C9CA5;font-size:12px;">en ${d.diasAntes} día(s)</span>
-          </td></tr>`,
-          )
-          .join('')}
-      </table>
-      <p style="margin:20px 0 0;font-size:13px;color:#67676F;">
-        Un trabajador con documentación vencida no debería entrar a turno.
-      </p>
-    </td></tr>
-    <tr><td style="padding:14px 22px;border-top:1px solid #E6E6E9;font-size:11px;color:#9C9CA5;">
-      ENGUARDIA SPA · Plataforma de control documental. Este es un aviso automático del sistema.
+    <tr><td style="padding:24px;">${cuerpo}</td></tr>
+    <tr><td style="padding:14px 24px;border-top:1px solid #E6E6E9;font-size:11px;color:#9C9CA5;">
+      Aviso automático de la plataforma. No respondas a este correo.
     </td></tr>
   </table>
 </body></html>`;
 
+const avisoEnHtml = (a: AvisoDocumento, dias: string, asunto: string) => {
+  const urgente = a.diasRestantes <= 7;
+  const fila = (k: string, v: string) =>
+    `<tr><td style="padding:11px 0;border-bottom:1px solid #F0F0F2;color:#67676F;font-size:13px;width:120px;">${k}</td>
+         <td style="padding:11px 0;border-bottom:1px solid #F0F0F2;font-size:14px;">${v}</td></tr>`;
+  return marco(
+    asunto,
+    `${a.prueba ? '<div style="background:#F4F4F5;border:1px dashed #D6D6DA;border-radius:8px;padding:8px 12px;margin-bottom:18px;font-size:12px;color:#67676F;">Correo de prueba con datos de ejemplo. No hay ningún documento real por vencer.</div>' : ''}
+     <div style="font-size:11px;font-weight:bold;letter-spacing:.16em;text-transform:uppercase;color:#D1142B;margin-bottom:10px;">Aviso preventivo</div>
+     <div style="font-size:22px;font-weight:bold;line-height:1.25;margin-bottom:4px;">${escapar(a.tipo)}</div>
+     <div style="font-size:15px;color:#67676F;margin-bottom:20px;">${escapar(a.trabajador)}${a.critico ? ' &nbsp;<span style="background:#050506;color:#fff;padding:2px 8px;border-radius:4px;font-size:10px;font-weight:bold;letter-spacing:.1em;vertical-align:middle;">CRÍTICO</span>' : ''}</div>
+     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:22px;"><tr>
+       <td style="background:#FCEEF0;border:1px solid #F0C4CB;border-radius:10px;padding:16px 20px;">
+         <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+           <td style="width:96px;vertical-align:middle;">
+             <div style="font-size:48px;font-weight:bold;line-height:1;color:${urgente ? '#D1142B' : '#050506'};">${a.diasRestantes}</div>
+             <div style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#67676F;margin-top:2px;">${a.diasRestantes === 1 ? 'día' : 'días'}</div>
+           </td>
+           <td style="vertical-align:middle;padding-left:18px;border-left:1px solid #F0C4CB;">
+             <div style="font-size:12px;color:#67676F;margin-bottom:3px;">Fecha de vencimiento</div>
+             <div style="font-size:17px;font-weight:bold;">${escapar(fecha(a.vence))}</div>
+           </td>
+         </tr></table>
+       </td></tr></table>
+     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:22px;">
+       ${fila('Cargo', escapar(a.cargo))}
+       ${a.instalacion ? fila('Instalación', escapar(a.instalacion)) : ''}
+     </table>
+     <p style="margin:0 0 20px;font-size:14px;line-height:1.55;">Conviene gestionar la renovación antes de la fecha: un trabajador con documentación vencida no debería entrar a turno.</p>
+     ${a.enlace ? `<a href="${escapar(a.enlace)}" style="display:inline-block;background:#D1142B;color:#fff;text-decoration:none;padding:11px 20px;border-radius:8px;font-size:14px;font-weight:bold;">Ver en la plataforma</a>` : ''}
+     <p style="margin:20px 0 0;font-size:12px;color:#9C9CA5;">Este es el único aviso automático de este documento.</p>`,
+  );
+};
+
 /** Los nombres vienen de la base y acaban dentro del HTML: se escapan. */
 const escapar = (s: string) =>
-  String(s ?? '').replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
-  );
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);

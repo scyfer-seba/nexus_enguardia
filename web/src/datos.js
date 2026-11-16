@@ -119,6 +119,7 @@ export const api = {
   documento: (id) => pedir('/v1/documentos/' + id),
   descarga: (id, version) =>
     pedir('/v1/documentos/' + id + '/descarga' + (version ? '?version=' + version : '')),
+  verificarCarga: (d) => pedir('/v1/documentos/verificar', { method: 'POST', body: JSON.stringify(d) }),
   registrarDocumento: (datos) => pedir('/v1/documentos', { method: 'POST', body: JSON.stringify(datos) }),
   subidaDeVersion: (id, mime, tamanoBytes) =>
     pedir('/v1/documentos/' + id + '/subida', { method: 'POST', body: JSON.stringify({ mime, tamanoBytes }) }),
@@ -136,6 +137,7 @@ export const api = {
   historial: (id) => pedir('/v1/personal/' + id + '/historial'),
   revelarCuenta: (id) => pedir('/v1/personal/' + id + '/cuenta', { method: 'POST' }),
 
+  crearCliente: (d) => pedir('/v1/clientes', { method: 'POST', body: JSON.stringify(d) }),
   crearInstalacion: (d) => pedir('/v1/instalaciones', { method: 'POST', body: JSON.stringify(d) }),
   editarInstalacion: (id, d) => pedir('/v1/instalaciones/' + id, { method: 'PATCH', body: JSON.stringify(d) }),
   eliminarInstalacion: (id) => pedir('/v1/instalaciones/' + id, { method: 'DELETE' }),
@@ -158,6 +160,9 @@ export const api = {
   configuracion: () => pedir('/v1/configuracion'),
   guardarConfiguracion: (d) => pedir('/v1/configuracion', { method: 'PUT', body: JSON.stringify(d) }),
   almacenamiento: () => pedir('/v1/almacenamiento'),
+  alertasCorreo: () => pedir('/v1/configuracion/alertas'),
+  fijarAlertasCorreo: (d) => pedir('/v1/configuracion/alertas', { method: 'PUT', body: JSON.stringify(d) }),
+  probarAlertasCorreo: () => pedir('/v1/configuracion/alertas/prueba', { method: 'POST' }),
   fijarAlmacenamiento: (d) => pedir('/v1/almacenamiento', { method: 'PUT', body: JSON.stringify(d) }),
   subirLogo: (d) => pedir('/v1/configuracion/logo', { method: 'PUT', body: JSON.stringify(d) }),
 
@@ -170,12 +175,14 @@ export const api = {
     pedir('/v1/sgi/procesos/' + id, { method: 'PATCH', body: JSON.stringify({ nombre }) }),
   eliminarProcesoSgi: (id) => pedir('/v1/sgi/procesos/' + id, { method: 'DELETE' }),
   eliminarSgi: (id) => pedir('/v1/sgi/' + id, { method: 'DELETE' }),
-  siguienteCorrelativoSgi: () => pedir('/v1/sgi/siguiente-correlativo'),
+  cliente: () => pedir('/v1/configuracion/cliente'),
+  correlativosSgi: (tipo, area, procesoId) => pedir(`/v1/sgi/correlativos?tipo=${tipo}&area=${area}&procesoId=${procesoId}`),
   crearDocumentoSgi: (d) => pedir('/v1/sgi', { method: 'POST', body: JSON.stringify(d) }),
   transicionSgi: (id, destino) => pedir('/v1/sgi/' + id + '/transicion', { method: 'POST', body: JSON.stringify({ destino }) }),
   aprobarSgi: (id) => pedir('/v1/sgi/' + id + '/aprobar', { method: 'POST' }),
-  publicarSgi: (id) => pedir('/v1/sgi/' + id + '/publicar', { method: 'POST' }),
-  obsoletizarSgi: (id) => pedir('/v1/sgi/' + id + '/obsoletizar', { method: 'POST' }),
+  quitarFirmaSgi: (id) => pedir('/v1/sgi/' + id + '/firma', { method: 'DELETE' }),
+  firmarSgi: (id) => pedir('/v1/sgi/' + id + '/firmar', { method: 'POST' }),
+  editarSgi: (id, d) => pedir('/v1/sgi/' + id, { method: 'PATCH', body: JSON.stringify(d) }),
   subirArchivoSgi: (id, d) => pedir('/v1/sgi/' + id + '/archivo', { method: 'POST', body: JSON.stringify(d) }),
   descargarArchivoSgi: (id) => pedir('/v1/sgi/' + id + '/archivo'),
 
@@ -215,15 +222,21 @@ export const api = {
     pedir('/v1/liquidaciones/' + loteId + '/archivos', { method: 'POST', body: JSON.stringify(d) }),
   descargarArchivoLiquidacion: (loteId, archivoId) =>
     pedir('/v1/liquidaciones/' + loteId + '/archivos/' + archivoId),
+  reemplazarArchivoLiquidacion: (loteId, archivoId, d) =>
+    pedir('/v1/liquidaciones/' + loteId + '/archivos/' + archivoId, { method: 'PUT', body: JSON.stringify(d) }),
+  renombrarArchivoLiquidacion: (loteId, archivoId, nombre) =>
+    pedir('/v1/liquidaciones/' + loteId + '/archivos/' + archivoId, { method: 'PATCH', body: JSON.stringify({ nombre }) }),
+  moverArchivosLiquidacion: (loteId, d) =>
+    pedir('/v1/liquidaciones/' + loteId + '/archivos/mover', { method: 'POST', body: JSON.stringify(d) }),
+  eliminarArchivosLiquidacion: (loteId, d) =>
+    pedir('/v1/liquidaciones/' + loteId + '/archivos/eliminar', { method: 'POST', body: JSON.stringify(d) }),
   eliminarArchivoLiquidacion: (loteId, archivoId) =>
     pedir('/v1/liquidaciones/' + loteId + '/archivos/' + archivoId, { method: 'DELETE' }),
 
-  // ─── Pronexo: lista de trabajo independiente, cargada a mano ──────────
-  pronexo: (filtros = {}) => pedir('/v1/pronexo?' + new URLSearchParams(limpiar(filtros))),
-  pronexoResumen: () => pedir('/v1/pronexo/resumen'),
-  pronexoCrear: (d) => pedir('/v1/pronexo', { method: 'POST', body: JSON.stringify(d) }),
-  pronexoActualizar: (id, d) => pedir('/v1/pronexo/' + id, { method: 'PATCH', body: JSON.stringify(d) }),
-  pronexoEliminar: (id) => pedir('/v1/pronexo/' + id, { method: 'DELETE' }),
+  // ─── Cargar información (envío de archivos entre usuarios) ─────────────
+  envios: () => pedir('/v1/envios'),
+  destinatariosEnvio: () => pedir('/v1/envios/destinatarios'),
+  eliminarEnvio: (id) => pedir('/v1/envios/' + id, { method: 'DELETE' }),
 };
 
 /** Quita vacios: `new URLSearchParams` convertiria undefined en la cadena "undefined". */
@@ -266,6 +279,7 @@ export function formatearRut(entrada) {
    para que los modulos que ya los importaron sigan viendo el mismo objeto. */
 
 export const INSTALACIONES = [];
+export const CLIENTES = [];
 export const CARGOS = [];
 export const TIPOS_DOC = [];
 export const TIPO = {};
@@ -277,6 +291,12 @@ export const BITACORA = [];
 export const ENTIDADES_BITACORA = [];
 export const ROLES = [];
 export const GRUPOS_PERMISO = [];
+const MESES_CORTOS = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+/** '2026-10' → 'OCT. 2026' */
+export const nombrePeriodo = (p) => `${MESES_CORTOS[Number(p.slice(5)) - 1]}. ${p.slice(0, 4)}`;
+/** Mes anterior al actual, 'AAAA-MM': el período que se está pidiendo. */
+export const mesAnterior = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+
 export const PANEL = { estados: {}, tramos: [], cumplimiento: [], dotacion: {}, faltantes: [] };
 export const CONFIG = { empresa: {}, seguridad: {}, resumen: {} };
 
@@ -323,6 +343,7 @@ export async function cargarTodo() {
     ]),
   ]);
 
+  reemplazar(CLIENTES, cat.clientes ?? []);
   reemplazar(INSTALACIONES, (cat.instalaciones ?? []).map((i) => ({
     id: i.id, nombre: i.nombre, cliente: i.cliente ?? '-', comuna: i.comuna ?? '',
     direccion: i.direccion ?? '', turnos: i.turnos ?? '-',
@@ -337,7 +358,7 @@ export async function cargarTodo() {
 
   reemplazar(TIPOS_DOC, (cat.tipos ?? []).map((t) => ({
     id: t.id, clave: t.clave, nombre: t.nombre, categoria: t.categoria,
-    vence: t.requiereVencimiento, venceOpcional: t.vencimientoOpcional ?? false, critico: t.critico,
+    vence: t.requiereVencimiento, venceOpcional: t.vencimientoOpcional ?? false, periodico: t.periodico ?? false, critico: t.critico, vigenciaMeses: t.vigenciaMeses ?? null,
     alerta: t.diasAlerta?.[0] ?? 30, diasAlerta: t.diasAlerta ?? [],
     instalacionesSolicitan: t.instalacionesSolicitan ?? [],
   })));
@@ -369,12 +390,17 @@ export async function cargarTodo() {
     docsTotal: t.docsTotal, docsVencidos: t.docsVencidos, docsProximos: t.docsProximos,
   })));
 
+  // Trabajador sin vínculo vigente (finiquitado, término pasado o contrato vencido): sus documentos no generan alertas.
+  const hoyIso = new Date().toISOString().slice(0, 10);
+  const contratoVencido = new Set((doc.filas ?? []).filter((d) => d.tipo.clave === 'contrato' && d.fechaVencimiento && d.fechaVencimiento.slice(0, 10) < hoyIso).map((d) => d.trabajador.id));
+  const noVigentes = new Set((per.filas ?? []).filter((t) => t.estado !== 'ACTIVO' || (t.fechaTermino && t.fechaTermino.slice(0, 10) < hoyIso) || contratoVencido.has(t.id)).map((t) => t.id));
   reemplazar(DOCUMENTOS, (doc.filas ?? []).map((d) => ({
+    sinAlerta: noVigentes.has(d.trabajador.id),
     id: d.id, trabajadorId: d.trabajador.id, tipoId: d.tipo.id, clave: d.tipo.clave,
     nombre: d.nombre, categoria: d.tipo.categoria,
     emision: soloFecha(d.fechaEmision), vencimiento: soloFecha(d.fechaVencimiento),
     responsable: d.responsable ?? 'Sin responsable', version: d.versionActual,
-    favorito: d.favorito,
+    favorito: d.favorito, periodo: d.periodo ?? null,
   })));
 
   // Si se alcanzo el tope, el archivo esta incompleto en pantalla. Se marca
@@ -416,12 +442,20 @@ const VERBO_BITACORA = (accion = '') => {
  */
 const cita = (s) => (s ? ` «${s}»` : '');
 const FRASES_BITACORA = {
+  'POST /v1/envios': (d) => `envió un archivo${cita(d.nombre)} a otro usuario`,
+  'DELETE /v1/envios/:id': () => 'retiró o descartó un archivo enviado',
   'POST /v1/liquidaciones': (d) => `creó el lote de liquidaciones${cita(d.nombre)}`,
   'PATCH /v1/liquidaciones/:id': (d) => `renombró un lote de liquidaciones${d.nombre ? ` a «${d.nombre}»` : ''}`,
   'DELETE /v1/liquidaciones/:id': () => 'eliminó un lote de liquidaciones',
+  'PUT /v1/liquidaciones/:id/archivos/:archivoId': (d) => `reemplazó la liquidación${cita(d.nombre)}`,
+  'PATCH /v1/liquidaciones/:id/archivos/:archivoId': (d) => `renombró una liquidación${d.nombre ? ` a «${d.nombre}»` : ''}`,
+  'POST /v1/liquidaciones/:id/archivos/mover': () => 'movió liquidaciones a otro lote',
   'POST /v1/liquidaciones/:id/archivos': (d) => `cargó la liquidación${cita(d.nombre)}`,
   'DELETE /v1/liquidaciones/:id/archivos/:archivoId': () => 'eliminó un archivo de liquidaciones',
   'POST /v1/sgi/procesos': (d) => `creó el sistema${cita([d.codigo, d.nombre].filter(Boolean).join(' · '))}`,
+  'DELETE /v1/sgi/:id/firma': () => 'quitó la firma de un documento del SGI',
+  'POST /v1/sgi/:id/firmar': (d) => `firmó un documento del SGI${cita([d.codigo, d.oficio].filter(Boolean).join(' · '))}`,
+  'PATCH /v1/sgi/:id':(d) => `editó un documento del SGI${cita(d.titulo)}`,
   'PATCH /v1/sgi/procesos/:id': (d) => `renombró un sistema del SGI${d.nombre ? ` a «${d.nombre}»` : ''}`,
   'DELETE /v1/sgi/procesos/:id': () => 'eliminó un sistema del SGI',
   'POST /v1/sgi': (d) => `creó el documento del SGI${cita(d.titulo)}`,
@@ -485,7 +519,54 @@ export async function recargarBitacora(filtros) {
  * Si el paso 2 falla, el documento queda registrado sin archivo, que es
  * recuperable; lo contrario —archivo huerfano en el bucket— no lo seria.
  */
-export async function subirDocumento({ archivo, trabajadorId, tipoDocumentoId, fechaEmision, fechaVencimiento, responsableId }) {
+
+/** MD5 en hexadecimal. El almacén guarda el ETag (MD5) como huella de lo subido por la web: hace falta para detectar repetidos. */
+export function md5hex(buf) {
+  const bytes = new Uint8Array(buf), n = bytes.length;
+  const K = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0);
+  const S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+  const largo = (((n + 8) >> 6) + 1) * 64;
+  const m = new Uint8Array(largo); m.set(bytes); m[n] = 0x80;
+  const dv = new DataView(m.buffer);
+  dv.setUint32(largo - 8, (n * 8) >>> 0, true); dv.setUint32(largo - 4, Math.floor(n / 536870912), true);
+  let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+  for (let o = 0; o < largo; o += 64) {
+    let A = a0, B = b0, C = c0, D = d0;
+    for (let i = 0; i < 64; i++) {
+      let F, g;
+      if (i < 16) { F = (B & C) | (~B & D); g = i; }
+      else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+      else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+      F = (F + A + K[i] + dv.getUint32(o + g * 4, true)) >>> 0;
+      A = D; D = C; C = B;
+      const s = S[(i >> 4) * 4 + (i % 4)];
+      B = (B + ((F << s) | (F >>> (32 - s)))) >>> 0;
+    }
+    a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+  }
+  return [a0, b0, c0, d0].map((w) => [0, 8, 16, 24].map((s) => ((w >>> s) & 255).toString(16).padStart(2, '0')).join('')).join('');
+}
+
+/**
+ * Controles previos a la carga de un archivo. Devuelven avisos (texto): nunca bloquean, el usuario decide.
+ * Revisa formato (PDF/JPG/PNG por su contenido, no por la extensión), que no esté vacío y si ya está cargado.
+ */
+export async function revisarArchivo(archivo, { trabajadorId, tipoDocumentoId, fechaEmision, fechaVencimiento }) {
+  const avisos = [];
+  const buf = await archivo.arrayBuffer();
+  const b = new Uint8Array(buf.slice(0, 8));
+  if (!buf.byteLength) return [`«${archivo.name}» está vacío.`];
+  const pdf = b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46;
+  const jpg = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  const png = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+  if (!pdf && !jpg && !png) avisos.push(`«${archivo.name}» no parece un PDF, JPG o PNG legible (puede estar dañado o ser de otro formato).`);
+  const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const r = await api.verificarCarga({ trabajadorId, tipoDocumentoId, hashes: [sha, md5hex(buf)], fechaEmision: fechaEmision || undefined, fechaVencimiento: fechaVencimiento || undefined });
+  return [...avisos, ...r.avisos.map((a) => (a.codigo === 'repetido' ? `«${archivo.name}»: ${a.mensaje}` : a.mensaje))];
+}
+
+export async function subirDocumento({ archivo, trabajadorId, tipoDocumentoId, fechaEmision, fechaVencimiento, responsableId, periodo }) {
   const tipo = TIPO[tipoDocumentoId];
   const trabajador = TRABAJADORES.find((t) => t.id === trabajadorId);
 
@@ -498,7 +579,8 @@ export async function subirDocumento({ archivo, trabajadorId, tipoDocumentoId, f
     responsableId: responsableId || undefined,
     mime: archivo.type,
     tamanoBytes: archivo.size,
-    metadatos: { nombreOriginal: archivo.name },
+    // Tipos periódicos: el servidor exige el período y le pone nombre al documento.
+    metadatos: { nombreOriginal: archivo.name, ...(periodo ? { periodo } : {}) },
   });
 
   await subirAlBucket(registro.subida.url, archivo);
@@ -537,6 +619,25 @@ async function subirAlBucket(url, archivo) {
   if (!r.ok) {
     throw new Error(`El archivo no se pudo subir al almacen (${r.status}). El registro quedo sin archivo.`);
   }
+}
+
+export const TOPE_ENVIO_BYTES = 100 * 1024 * 1024;
+export const urlDescargaEnvio = (id) => `${BASE}/v1/envios/${id}/descargar`;
+
+/** Reserva el envío, sube el archivo directo al almacén (con progreso) y lo confirma. */
+export async function subirEnvio(archivo, destinatarioId, alProgreso) {
+  const tipo = archivo.type || 'application/octet-stream';
+  const r = await pedir('/v1/envios', { method: 'POST', body: JSON.stringify({ nombre: archivo.name, mime: tipo, tamanoBytes: archivo.size, destinatarioId }) });
+  await new Promise((ok, fallo) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', r.subida.url);
+    x.setRequestHeader('Content-Type', tipo);
+    x.upload.onprogress = (e) => e.lengthComputable && alProgreso(Math.round((e.loaded / e.total) * 100));
+    x.onload = () => (x.status < 300 ? ok() : fallo(new Error(`El archivo no se pudo subir (${x.status}).`)));
+    x.onerror = () => fallo(new Error('Se cortó la subida. Inténtalo de nuevo.'));
+    x.send(archivo);
+  }).catch(async (e) => { await api.eliminarEnvio(r.id).catch(() => {}); throw e; });
+  await pedir(`/v1/envios/${r.id}/confirmar`, { method: 'POST' });
 }
 
 /** Descarga un informe CSV de la API con los filtros que tenga la pantalla. */
@@ -579,6 +680,15 @@ export async function abrirDocumento(id, version) {
  * archivo pasa por memoria del navegador, aceptable para un expediente
  * individual; el limite de 2.000 documentos por ZIP lo pone la API.
  */
+/** Ficha del trabajador en PDF (sin sueldo ni cuenta bancaria). */
+export async function descargarFichaPdf(trabajadorId) {
+  const r = await fetch(`${BASE}/v1/personal/${trabajadorId}/ficha-pdf`, { credentials: 'include' });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? 'No se pudo generar la ficha.');
+  const cab = r.headers.get('Content-Disposition') ?? '';
+  const nombre = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(cab)?.[1] ?? '') || 'Ficha del trabajador.pdf';
+  guardarBlob(await r.blob(), nombre);
+}
+
 export async function descargarExpediente({ trabajadorId, instalacionId } = {}) {
   const qs = new URLSearchParams(limpiar({ trabajadorId, instalacionId }));
   const res = await pedir('/v1/documentos/exportar-zip/resumen?' + qs);
@@ -638,6 +748,16 @@ export async function descargarZipLiquidacion(loteId, nombreLote, ids) {
   guardarBlob(await r.blob(), `${nombreLote}${ids?.length ? ' (selección)' : ''}.zip`);
 }
 
+/** ZIP de los archivos de un sistema SGI según estado (EN_PROCESO por omisión; 'TODOS' = sin filtro). */
+export async function descargarZipSgi(procesoId, estado = 'EN_PROCESO', nombre = 'sgi') {
+  const r = await fetch(`${BASE}/v1/sgi/zip?procesoId=${procesoId}&estado=${estado}`, { credentials: 'include' });
+  if (!r.ok) {
+    const cuerpo = await r.json().catch(() => ({}));
+    throw new Error(cuerpo.detail ?? 'No se pudo generar el ZIP.');
+  }
+  guardarBlob(await r.blob(), `${nombre} - ${estado.toLowerCase()}.zip`);
+}
+
 /** Bytes legibles. Los tamanos los da la API, no se inventan en pantalla. */
 /** "ALEXANDRA NOEMI SALAS" -> "Alexandra Noemi Salas" (solo para mostrar; la base conserva el original). */
 const PARTICULAS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e']);
@@ -648,8 +768,16 @@ export const pesoLegible = (b) => {
   if (b === null || b === undefined) return '-';
   if (b < 1024) return `${b} B`;
   if (b < 1024 * 1024) return `${Math.round(b / 1024)} KB`;
-  return `${(b / 1024 / 1024).toFixed(1)} MB`;
+  if (b < 1024 ** 3) return `${(b / 1024 / 1024).toFixed(1)} MB`;
+  return `${(b / 1024 ** 3).toFixed(1)} GB`;
 };
 
 export const formatoLegible = (mime) =>
   FORMATOS[mime] ?? (mime ?? '-');
+
+/** «Generar informe» del panel: lo que falta o vence por trabajador, con la identidad de la empresa. */
+export async function descargarInformePendientes() {
+  const r = await fetch(`${BASE}/v1/panel/informe-pendientes`, { credentials: 'include' });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? 'No se pudo generar el informe.');
+  guardarBlob(await r.blob(), `Informe de pendientes ${new Date().toISOString().slice(0, 10)}.pdf`);
+}

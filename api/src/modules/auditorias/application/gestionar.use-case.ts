@@ -69,7 +69,7 @@ export class GestionarAuditoriasUseCase {
 
   /**
    * Proceso de auditoría: crea la auditoría y añade automáticamente un
-   * requisito por cada documento del SGI en estado VIGENTE. Luego se aprueban
+   * requisito por cada documento del SGI en estado APROBADO. Luego se aprueban
    * uno a uno.
    */
   async crearProcesoSgi(dto: CrearProcesoSgiDTO) {
@@ -84,7 +84,7 @@ export class GestionarAuditoriasUseCase {
     if (vigentes.length === 0) {
       throw new ConflictException({
         code: 'sin_documentos_vigentes',
-        detail: 'No hay documentos del SGI en estado VIGENTE para auditar.',
+        detail: 'No hay documentos del SGI en estado APROBADO para auditar.',
       });
     }
 

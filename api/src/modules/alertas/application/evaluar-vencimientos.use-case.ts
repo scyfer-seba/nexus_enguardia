@@ -2,25 +2,51 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../common/tenant/prisma.service';
 import { CORREO, type EnvioCorreo } from '../domain/puertos';
 
-export interface Aviso {
-  responsableEmail: string;
-  responsableNombre: string;
-  documentos: { nombre: string; trabajador: string; instalacion: string; vence: Date; diasAntes: number; critico: boolean }[];
+/** Un documento que está por vencer: lo que lleva el correo de aviso. */
+export interface AvisoDocumento {
+  para: string[];
+  tipo: string;
+  trabajador: string;
+  cargo: string;
+  instalacion: string | null;
+  vence: Date;
+  diasRestantes: number;
+  critico: boolean;
+  enlace: string;
+  /** Muestra con datos de ejemplo: el asunto lleva «[PRUEBA]» y el correo lo dice. */
+  prueba?: boolean;
 }
 
+/** `tenants.config.alertas`: lo que se edita en Configuración → Notificaciones. */
+export interface ConfigAlertas {
+  activo: boolean;
+  destinatarios: string[];
+}
+
+export const leerConfigAlertas = (config: unknown): ConfigAlertas => {
+  const a = (config as any)?.alertas ?? {};
+  return { activo: a.activo === true, destinatarios: Array.isArray(a.destinatarios) ? a.destinatarios : [] };
+};
+
+/** AAAA-MM-DD según el reloj de Chile (la plataforma opera en esa zona). */
+const diaChile = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(d);
+const diasEntre = (desde: string, hasta: string) => Math.round((Date.parse(hasta) - Date.parse(desde)) / 86_400_000);
+
 /**
- * Worker diario de alertas.
+ * Alerta preventiva por correo: UN aviso por documento, cuando entra a su
+ * ventana de aviso (los días de anticipación del tipo, p. ej. 30).
  *
- * Tres decisiones que vienen de haber visto fallar la alternativa:
+ * Reglas, todas pensadas para no generar ruido:
  *
- * 1. NO escribe estados. Solo lee la vista y marca las alertas como enviadas.
- *    El estado del documento sigue siendo derivado y correcto entre corridas.
- * 2. Agrupa por responsable en un digesto único. Un correo por documento
- *    convierte la bandeja de RR.HH. en ruido y se termina filtrando a spam,
- *    que es exactamente el fallo que el sistema debía evitar.
- * 3. Es idempotente. El índice único (documento, díasAntes, fechaObjetivo)
- *    más la marca `enviadaAt` permiten reejecutar el job tras una caída sin
- *    duplicar avisos.
+ * 1. Un solo correo por documento. Al enviarlo se marcan como atendidas todas
+ *    las alertas pendientes de ese documento (las de 15, 7 y 1 día ya no
+ *    salen). Si el documento se renueva, `cargar-version` reprograma.
+ * 2. Solo avisa de lo que AÚN no venció. Los ya vencidos se descartan en
+ *    silencio: el aviso es preventivo y esos se ven en el panel.
+ * 3. Si el envío falla, la alerta queda PENDIENTE y se reintenta en la
+ *    siguiente corrida; un documento con error no frena a los demás.
+ * 4. Apagado o sin destinatarios no envía NI marca nada: al encenderlo,
+ *    los avisos que correspondan salen entonces.
  */
 @Injectable()
 export class EvaluarVencimientosUseCase {
@@ -31,60 +57,96 @@ export class EvaluarVencimientosUseCase {
     @Inject(CORREO) private readonly correo: EnvioCorreo,
   ) {}
 
-  async ejecutar(tenantId: string, hoy = new Date()): Promise<{ avisos: number; documentos: number }> {
-    return this.prisma.enTenant(async (tx) => {
-      const pendientes = await tx.alerta.findMany({
-        where: { estado: 'PENDIENTE', fechaObjetivo: { lte: hoy } },
-        include: {
-          documento: {
-            include: {
-              tipo: true,
-              responsable: true,
-              trabajador: { include: { instalacion: true } },
+  async ejecutar(tenantId: string, hoy = new Date()): Promise<{ enviados: number; descartados: number; omitido?: string }> {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    const cfg = leerConfigAlertas(tenant?.config);
+    if (!cfg.activo) return { enviados: 0, descartados: 0, omitido: 'avisos apagados' };
+
+    const pendientes = await this.prisma.enTenant(
+      (tx) =>
+        tx.alerta.findMany({
+          where: { estado: 'PENDIENTE', fechaObjetivo: { lte: hoy } },
+          include: {
+            documento: {
+              include: { tipo: true, responsable: true, trabajador: { include: { cargo: true, instalacion: true } } },
             },
           },
-        },
-        take: 5000,
-      });
+          take: 5000,
+        }),
+      tenantId,
+    );
 
-      // Un documento ya renovado o eliminado no genera aviso: se descarta.
-      const vigentes = pendientes.filter(
-        (a) => a.documento.deletedAt === null && a.documento.fechaVencimiento !== null,
-      );
+    // Solo avisa de trabajadores vigentes: activos, sin término pasado y con el contrato sin vencer.
+    const noVigentes = new Set(
+      (await this.prisma.enTenant(
+        (tx) => tx.$queryRaw<{ id: string }[]>`
+          SELECT t.id FROM trabajadores t
+           WHERE t.estado <> 'ACTIVO'
+              OR t."fechaTermino" < ${hoy}::date
+              OR EXISTS (SELECT 1 FROM documentos d JOIN tipos_documento td ON td.id = d."tipoDocumentoId"
+                          WHERE d."trabajadorId" = t.id AND d."deletedAt" IS NULL AND td.clave = 'contrato'
+                            AND d."fechaVencimiento" < ${hoy}::date)`,
+        tenantId,
+      )).map((r) => r.id),
+    );
 
-      const porResponsable = new Map<string, Aviso>();
-      for (const a of vigentes) {
-        const r = a.documento.responsable;
-        if (!r?.email) continue;
-        const grupo = porResponsable.get(r.id) ?? {
-          responsableEmail: r.email,
-          responsableNombre: r.nombre,
-          documentos: [],
-        };
-        grupo.documentos.push({
-          nombre: a.documento.tipo.nombre,
-          trabajador: `${a.documento.trabajador.nombres} ${a.documento.trabajador.apellidos}`,
-          instalacion: a.documento.trabajador.instalacion?.nombre ?? 'Sin instalación',
-          vence: a.documento.fechaVencimiento!,
-          diasAntes: a.diasAntes,
-          critico: a.documento.tipo.critico,
+    const porDocumento = new Map<string, typeof pendientes>();
+    for (const a of pendientes) porDocumento.set(a.documentoId, [...(porDocumento.get(a.documentoId) ?? []), a]);
+
+    const hoyChile = diaChile(hoy);
+    let enviados = 0;
+    let descartados = 0;
+
+    for (const [documentoId, filas] of porDocumento) {
+      const d = filas[0].documento;
+      const vence = d.fechaVencimiento ? d.fechaVencimiento.toISOString().slice(0, 10) : null;
+      const dias = vence ? diasEntre(hoyChile, vence) : -1;
+
+      // Eliminado, sin fecha, ya vencido o de alguien sin vínculo vigente: no hay nada preventivo que avisar.
+      if (d.deletedAt || !vence || dias < 0 || noVigentes.has(d.trabajadorId)) {
+        await this.cerrar(tenantId, documentoId, 'DESCARTADA');
+        descartados++;
+        continue;
+      }
+
+      const para = [...new Set([...cfg.destinatarios, d.responsable?.email].filter((x): x is string => !!x))];
+      if (para.length === 0) continue;
+
+      try {
+        await this.correo.enviarAviso({
+          para,
+          tipo: d.tipo.nombre,
+          trabajador: `${d.trabajador.nombres} ${d.trabajador.apellidos}`,
+          cargo: d.trabajador.cargo?.nombre ?? '—',
+          instalacion: d.trabajador.instalacion?.nombre ?? null,
+          vence: d.fechaVencimiento!,
+          diasRestantes: dias,
+          critico: d.tipo.critico,
+          // A «Control documental» ya filtrado por los que vencen en 30 días o menos (ver FILTROS_COMPUESTOS en App.jsx).
+          enlace: `${process.env.WEB_ORIGIN ?? ''}/#/control?estado=por_vencer`,
         });
-        porResponsable.set(r.id, grupo);
+      } catch (e: any) {
+        this.log.error(`No se pudo avisar el documento ${documentoId}: ${e?.message ?? e}`);
+        continue; // sigue PENDIENTE: se reintenta en la próxima corrida
       }
 
-      for (const aviso of porResponsable.values()) {
-        // Lo crítico primero: es lo que impide que un guardia entre a turno.
-        aviso.documentos.sort((x, y) => Number(y.critico) - Number(x.critico) || +x.vence - +y.vence);
-        await this.correo.enviarDigesto(aviso);
-      }
+      // Enviado: esta alerta pasa a ENVIADA y las demás del documento (umbrales menores) se descartan.
+      const ids = filas.map((f) => f.id);
+      await this.prisma.enTenant(async (tx) => {
+        await tx.alerta.updateMany({ where: { id: { in: ids } }, data: { estado: 'ENVIADA', enviadaAt: new Date() } });
+        await tx.alerta.updateMany({ where: { documentoId, estado: 'PENDIENTE' }, data: { estado: 'DESCARTADA' } });
+      }, tenantId);
+      enviados++;
+    }
 
-      await tx.alerta.updateMany({
-        where: { id: { in: vigentes.map((a) => a.id) } },
-        data: { estado: 'ENVIADA', enviadaAt: new Date() },
-      });
+    if (enviados || descartados) this.log.log(`Tenant ${tenantId}: ${enviados} aviso(s) enviados, ${descartados} descartados`);
+    return { enviados, descartados };
+  }
 
-      this.log.log(`Tenant ${tenantId}: ${porResponsable.size} digestos, ${vigentes.length} documentos`);
-      return { avisos: porResponsable.size, documentos: vigentes.length };
-    }, tenantId);
+  private cerrar(tenantId: string, documentoId: string, estado: 'DESCARTADA') {
+    return this.prisma.enTenant(
+      (tx) => tx.alerta.updateMany({ where: { documentoId, estado: 'PENDIENTE' }, data: { estado } }),
+      tenantId,
+    );
   }
 }

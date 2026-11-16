@@ -1,4 +1,7 @@
-import { Controller, Get, Header, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { construirInformePdf, type TrabajadorPendiente } from './informe-pdf';
+import { contextoActual } from '../../common/tenant/contexto';
 import { Prisma } from '@prisma/client';
 import { PermisosGuard, Requiere } from '../../common/rbac/permisos.guard';
 import { PERMISOS } from '../../../packages/domain/documentos.schema';
@@ -22,7 +25,7 @@ export class PanelController {
   @Requiere(PERMISOS.DOC_VER)
   async panel() {
     return this.prisma.enTenant(async (tx) => {
-      const [estados, tramos, cumplimiento, dotacion, faltantes] = await Promise.all([
+      const [estados, tramos, cumplimiento, dotacion, faltantes, pendientesPeriodo, desvinculacion] = await Promise.all([
         tx.$queryRaw<any[]>(Prisma.sql`
           SELECT estado, count(*)::int AS n FROM v_documento_estado GROUP BY estado
         `),
@@ -88,6 +91,39 @@ export class PanelController {
            ORDER BY t.apellidos, t.nombres
            LIMIT 300
         `),
+        // Lo que la plataforma pidió por período (primer día hábil de cada mes) y aún no tiene documento.
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT t.id, t.rut, t.nombres, t.apellidos, t."fechaIngreso",
+                 COALESCE(c.nombre, '—') AS cargo, i.nombre AS instalacion,
+                 td.clave AS falta, 'periodo' AS origen, e.periodo
+            FROM exigencias_periodo e
+            JOIN trabajadores t ON t.id = e."trabajadorId" AND t."deletedAt" IS NULL
+            JOIN tipos_documento td ON td.id = e."tipoDocumentoId" AND td.activo AND td.periodico
+            LEFT JOIN cargos c ON c.id = t."cargoId"
+            LEFT JOIN instalaciones i ON i.id = t."instalacionId"
+           WHERE NOT EXISTS (
+             SELECT 1 FROM documentos d
+              WHERE d."trabajadorId" = e."trabajadorId" AND d."tipoDocumentoId" = e."tipoDocumentoId"
+                AND d."deletedAt" IS NULL AND d.metadatos ->> 'periodo' = e.periodo
+           )
+           ORDER BY e.periodo DESC, td.nombre, t.apellidos, t.nombres
+           LIMIT 2000
+        `),
+        // Al desvincular se exigen el finiquito firmado y el comprobante de término (carta / comprobante DT).
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT t.id, t.rut, t.nombres, t.apellidos, t."fechaIngreso", t."fechaTermino",
+                 COALESCE(c.nombre, '—') AS cargo, i.nombre AS instalacion,
+                 req.clave AS falta, 'desvinculacion' AS origen
+            FROM trabajadores t
+            CROSS JOIN (VALUES ('finiquito'), ('dictamen_1315')) AS req(clave)
+            LEFT JOIN cargos c ON c.id = t."cargoId"
+            LEFT JOIN instalaciones i ON i.id = t."instalacionId"
+           WHERE t."deletedAt" IS NULL AND t.estado = 'FINIQUITADO'
+             AND NOT EXISTS (
+               SELECT 1 FROM documentos d JOIN tipos_documento td ON td.id = d."tipoDocumentoId"
+                WHERE d."trabajadorId" = t.id AND d."deletedAt" IS NULL AND td.clave = req.clave)
+           ORDER BY t."fechaTermino" DESC NULLS LAST, t.apellidos
+        `),
       ]);
 
       const porEstado = Object.fromEntries(estados.map((e) => [e.estado, e.n]));
@@ -103,9 +139,69 @@ export class PanelController {
           pct: c.docs ? Math.round(((c.docs - c.malos) / c.docs) * 100) : 100,
         })),
         dotacion: dotacion[0],
-        faltantes,
+        faltantes: [...faltantes, ...pendientesPeriodo, ...desvinculacion],
       };
     });
+  }
+
+  /**
+   * «Generar informe»: PDF con la identidad de la empresa con lo que le falta, está vencido o por vencer a cada
+   * trabajador ACTIVO (y, de los desvinculados, solo sus mensuales y el cierre). Mismo cálculo que el panel.
+   */
+  @Get('panel/informe-pendientes')
+  @Requiere(PERMISOS.DOC_VER)
+  async informePendientes(@Res() res: Response) {
+    const { tenantId, usuarioId } = contextoActual();
+    const panel = await this.panel();
+    const datos = await this.prisma.enTenant(async (tx) => {
+      const [empresa, usuario, tipos, vencen] = await Promise.all([
+        tx.tenant.findUniqueOrThrow({ where: { id: tenantId } }),
+        tx.usuario.findUnique({ where: { id: usuarioId }, select: { nombre: true } }),
+        tx.tipoDocumento.findMany({ select: { clave: true, nombre: true } }),
+        // Vencidos y por vencer (30 días) de activos, sin mensuales. Más el contrato de un vínculo anterior (reincorporados).
+        tx.$queryRaw<any[]>(Prisma.sql`
+          SELECT t.id, t.rut, t.nombres, t.apellidos, t.estado::text AS estado, i.nombre AS instalacion,
+                 td.nombre AS tipo, d.nombre, d."fechaVencimiento"
+            FROM documentos d
+            JOIN trabajadores t ON t.id = d."trabajadorId" AND t."deletedAt" IS NULL AND t.estado = 'ACTIVO'
+            JOIN tipos_documento td ON td.id = d."tipoDocumentoId" AND NOT td.periodico
+            LEFT JOIN instalaciones i ON i.id = t."instalacionId"
+           WHERE d."deletedAt" IS NULL
+             AND (d."fechaVencimiento" < current_date + 30 OR d.nombre ILIKE '%vínculo anterior%')
+           ORDER BY t.apellidos, t.nombres, td.nombre`),
+      ]);
+      const nombreTipo = new Map(tipos.map((x) => [x.clave, x.nombre]));
+      const fmt = (d: Date | string) => new Date(d).toISOString().slice(0, 10).split('-').reverse().join('-');
+      const por = new Map<string, TrabajadorPendiente>();
+      const de = (r: any) => {
+        if (!por.has(r.id)) por.set(r.id, { rut: r.rut, nombre: `${r.nombres} ${r.apellidos}`, instalacion: r.instalacion ?? null, estado: r.estado ?? 'ACTIVO', items: [] });
+        return por.get(r.id)!;
+      };
+      for (const r of vencen) {
+        if (/vínculo anterior/i.test(r.nombre)) { de(r).items.push({ documento: 'Contrato de trabajo vigente', situacion: 'Falta', detalle: 'solo está el del vínculo anterior' }); continue; }
+        const vencido = new Date(r.fechaVencimiento) < new Date(new Date().toDateString());
+        de(r).items.push({ documento: r.tipo, situacion: vencido ? 'Vencido' : 'Por vencer', detalle: `${vencido ? 'venció' : 'vence'} el ${fmt(r.fechaVencimiento)}` });
+      }
+      for (const x of panel.faltantes as any[]) {
+        const t = de({ ...x, estado: x.origen === 'desvinculacion' ? 'FINIQUITADO' : (x.estado ?? 'ACTIVO') });
+        const doc = nombreTipo.get(x.falta) ?? x.falta;
+        if (x.origen === 'periodo') t.items.push({ documento: doc, situacion: 'Mensual pendiente', detalle: `período ${["ENE","FEB","MAR","ABR","MAY","JUN","JUL","AGO","SEP","OCT","NOV","DIC"][+x.periodo.slice(5) - 1]}. ${x.periodo.slice(0, 4)}` });
+        else if (x.origen === 'desvinculacion') t.items.push({ documento: doc, situacion: 'Cierre de desvinculación', detalle: x.fechaTermino ? `término ${fmt(x.fechaTermino)}` : '' });
+        else t.items.push({ documento: doc, situacion: 'Falta', detalle: x.origen === 'instalacion' ? 'lo pide la instalación' : 'lo exige el cargo' });
+      }
+      const logo = (empresa.config as any)?.logo;
+      return {
+        empresa: { nombre: empresa.nombre, rut: empresa.rut, logo: logo?.base64 ? { datos: Buffer.from(logo.base64, 'base64'), mime: logo.mime as string } : undefined },
+        generadoPor: usuario?.nombre ?? 'Usuario',
+        trabajadores: [...por.values()].sort((a, b) => (a.estado === 'ACTIVO' ? 0 : 1) - (b.estado === 'ACTIVO' ? 0 : 1) || a.nombre.localeCompare(b.nombre)),
+      };
+    });
+    const pdf = await construirInformePdf(datos);
+    const nombre = `Informe de pendientes ${new Date().toISOString().slice(0, 10)}`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${nombre}.pdf"; filename*=UTF-8''${encodeURIComponent(nombre)}.pdf`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(Buffer.from(pdf));
   }
 
   /**

@@ -16,18 +16,13 @@ export { ESTADOS_SGI, PREFIJO_TIPO, type EstadoSgi };
  */
 
 /**
- * Transiciones permitidas desde cada estado. OBSOLETO no tiene salida: para
- * "reactivar" un documento se emite una versión nueva, nunca se revierte el
- * estado.
+ * Transiciones permitidas desde cada estado. Un documento aprobado que hay que
+ * modificar vuelve a EN_PROCESO y pierde su aprobación (ver `transicionar`).
  */
 export const TRANSICIONES: Record<EstadoSgi, EstadoSgi[]> = {
-  BORRADOR: ['EN_REVISION', 'OBSOLETO'],
-  EN_REVISION: ['APROBADO', 'BORRADOR', 'NO_CONFORME'],
-  APROBADO: ['VIGENTE', 'EN_REVISION'],
-  VIGENTE: ['PROXIMO_A_REVISION', 'NO_CONFORME', 'OBSOLETO'],
-  PROXIMO_A_REVISION: ['EN_REVISION', 'NO_CONFORME', 'OBSOLETO'],
-  NO_CONFORME: ['EN_REVISION', 'OBSOLETO'],
-  OBSOLETO: [],
+  EN_PROCESO: ['PARA_FIRMA'],
+  PARA_FIRMA: ['APROBADO', 'EN_PROCESO'],
+  APROBADO: ['EN_PROCESO'],
 };
 
 export class DocumentoSgi {
@@ -79,7 +74,7 @@ export class DocumentoSgi {
       DocumentoSgi.generarCodigo(props.tipo, props.procesoCodigo, props.correlativo),
       props.version ?? '1.0',
       props.titulo,
-      'BORRADOR',
+      'EN_PROCESO',
       props.elaboradoPorId ?? null,
       null,
       null,
@@ -151,12 +146,6 @@ export class DocumentoSgi {
    * funciones.
    */
   transicionar(destino: EstadoSgi, actorId: string, hoy = new Date(), permitirAutoAprobacion = false): void {
-    if (this.estado === 'OBSOLETO') {
-      throw new ErrorDominio(
-        'documento_obsoleto',
-        'Un documento obsoleto es terminal: para retomarlo se emite una versión nueva.',
-      );
-    }
     if (!this.puedeTransicionarA(destino)) {
       throw new ErrorDominio(
         'transicion_ilegal',
@@ -164,8 +153,15 @@ export class DocumentoSgi {
       );
     }
 
-    if (destino === 'EN_REVISION' && this.estado === 'BORRADOR') {
+    if (destino === 'PARA_FIRMA') {
       this.revisadoPorId = actorId;
+    }
+
+    // Reabrir un aprobado invalida la aprobación y la fecha de revisión.
+    if (destino === 'EN_PROCESO' && this.estado === 'APROBADO') {
+      this.aprobadoPorId = null;
+      this.fechaAprobacion = null;
+      this.fechaRevision = null;
     }
 
     if (destino === 'APROBADO') {
@@ -179,31 +175,12 @@ export class DocumentoSgi {
         );
       }
       this.aprobadoPorId = actorId;
-      this.fechaAprobacion = this.fechaAprobacion ?? hoy;
-    }
-
-    if (destino === 'VIGENTE') {
-      if (!this.aprobadoPorId) {
-        throw new ErrorDominio(
-          'sin_aprobador',
-          'No se puede poner en vigencia un documento sin aprobación registrada.',
-        );
-      }
-      // Al publicar se fija la próxima revisión: fecha de publicación + ciclo.
+      this.fechaAprobacion = hoy;
+      // Al aprobar se fija la próxima revisión: fecha de aprobación + ciclo.
       this.fechaRevision = sumarMeses(hoy, this.cicloRevisionMeses);
     }
 
     this.estado = destino;
-  }
-
-  /** Documento vencido de revisión: se degrada a NO_CONFORME (lo llama el worker). */
-  marcarNoConformePorVencimiento(hoy = new Date()): boolean {
-    const vencido =
-      !!this.fechaRevision &&
-      truncar(this.fechaRevision).getTime() < truncar(hoy).getTime() &&
-      (this.estado === 'VIGENTE' || this.estado === 'PROXIMO_A_REVISION');
-    if (vencido) this.estado = 'NO_CONFORME';
-    return vencido;
   }
 
   /**
@@ -225,4 +202,16 @@ export function sumarMeses(fecha: Date, meses: number): Date {
   return d;
 }
 
-const truncar = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+/**
+ * Nombre con que se baja un archivo: «CÓDIGO - Título.ext». Se arma con el
+ * código asignado y el título de la plataforma, no con el nombre del archivo
+ * original (que suele traer el código y el número de capítulo repetidos).
+ */
+export function nombreDeDescarga(codigo: string, titulo: string, nombreArchivo: string | null): string {
+  const ext = nombreArchivo?.match(/\.[A-Za-z0-9]{1,5}$/)?.[0] ?? '';
+  // Si el título ya empieza con el código, queda una sola vez.
+  const cod = codigo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const limpio = titulo.replace(new RegExp('^\\s*' + cod + '\\s*[-–—:]*\\s*', 'i'), '').trim();
+  const base = limpio ? `${codigo} - ${limpio}` : codigo;
+  return base.replace(/[\\/:*?"<>|]/g, '-').slice(0, 120).trim() + ext;
+}

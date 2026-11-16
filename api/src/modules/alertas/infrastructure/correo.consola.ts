@@ -1,29 +1,23 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { EnvioCorreo } from '../domain/puertos';
-import type { Aviso } from '../application/evaluar-vencimientos.use-case';
+import type { AvisoDocumento } from '../application/evaluar-vencimientos.use-case';
 
 /**
- * Adaptador de correo para desarrollo: imprime el digesto en la consola con
- * el mismo formato que tendrá el correo real. Permite probar el worker sin
- * configurar un proveedor ni ensuciar bandejas de entrada.
+ * Adaptador de correo sin SMTP: escribe el aviso en el registro con el mismo
+ * contenido que tendría el correo real. Sirve para probar el flujo completo
+ * sin enviar nada ni ensuciar bandejas de entrada.
  */
 @Injectable()
 export class CorreoConsola implements EnvioCorreo {
-  private readonly log = new Logger('Digesto');
+  private readonly log = new Logger('AvisoSinSmtp');
 
-  async enviarDigesto(aviso: Aviso): Promise<void> {
-    const lineas = aviso.documentos.map(
-      (d) =>
-        `   ${d.critico ? '●' : '○'} ${d.nombre} · ${d.trabajador} · ${d.instalacion} · vence ${d.vence.toLocaleDateString('es-CL')} (aviso ${d.diasAntes} d)`,
-    );
+  async enviarAviso(a: AvisoDocumento): Promise<void> {
     this.log.log(
-      [
-        '',
-        `Para: ${aviso.responsableNombre} <${aviso.responsableEmail}>`,
-        `Asunto: ${aviso.documentos.length} documento(s) por vencer`,
-        ...lineas,
-        '',
-      ].join('\n'),
+      `Para: ${a.para.join(', ')} | ${a.critico ? '[CRÍTICO] ' : ''}${a.tipo} · ${a.trabajador} · vence ${a.vence.toLocaleDateString('es-CL')} (en ${a.diasRestantes} d)`,
     );
+  }
+
+  async enviarPrueba(destinatarios: string[]): Promise<void> {
+    this.log.log(`Correo de prueba (sin SMTP, no se envía) para: ${destinatarios.join(', ')}`);
   }
 }

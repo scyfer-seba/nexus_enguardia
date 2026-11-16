@@ -93,7 +93,7 @@ CREATE INDEX auditorias_abiertas_idx
   ON auditorias ("tenantId", fecha)
   WHERE cerrada = false;
 
--- Documentos SGI que exigen atención (revisión próxima o no conformes).
+-- Documentos SGI aprobados con revisión por vencer.
 CREATE INDEX documentos_sgi_revision_idx
   ON documentos_sgi ("tenantId", "fechaRevision")
-  WHERE estado IN ('VIGENTE', 'PROXIMO_A_REVISION', 'NO_CONFORME');
+  WHERE estado = 'APROBADO';

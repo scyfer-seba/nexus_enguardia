@@ -59,9 +59,7 @@ const PERMISOS: [string, string, string][] = [
   ['liq.ver', 'Liquidaciones', 'Ver liquidaciones'],
   ['liq.crear', 'Liquidaciones', 'Crear lotes y cargar archivos'],
   ['liq.eliminar', 'Liquidaciones', 'Eliminar archivos y lotes'],
-  ['pronexo.ver', 'Pronexo', 'Ver pendientes y alertas'],
-  ['pronexo.editar', 'Pronexo', 'Marcar estado de carga'],
-  ['pronexo.exportar', 'Pronexo', 'Exportar reporte'],
+  ['envio.usar', 'Envíos', 'Enviar y recibir archivos'],
 ];
 
 const MATRIZ: Record<string, string[]> = {
@@ -71,15 +69,13 @@ const MATRIZ: Record<string, string[]> = {
     'doc.ver', 'doc.subir', 'doc.descargar', 'adm.bitacora',
     'sgi.ver', 'sgi.crear', 'audit.ver', 'audit.crear', 'audit.requisitos',
     'gen.ver', 'gen.generar', 'reporte.ver', 'reporte.exportar',
-    'liq.ver', 'liq.crear', 'liq.eliminar',
-    'pronexo.ver', 'pronexo.editar', 'pronexo.exportar',
+    'liq.ver', 'liq.crear', 'liq.eliminar', 'envio.usar',
   ],
   Supervisor: [
     'personal.ver', 'doc.ver', 'doc.subir', 'doc.descargar',
-    'sgi.ver', 'audit.ver', 'gen.ver', 'reporte.ver',
-    'pronexo.ver', 'pronexo.editar',
+    'sgi.ver', 'audit.ver', 'gen.ver', 'reporte.ver', 'envio.usar',
   ],
-  Consulta: ['personal.ver', 'doc.ver', 'sgi.ver', 'audit.ver', 'reporte.ver', 'liq.ver', 'pronexo.ver'],
+  Consulta: ['personal.ver', 'doc.ver', 'sgi.ver', 'audit.ver', 'reporte.ver', 'liq.ver', 'envio.usar'],
 };
 
 const DESCRIPCIONES: Record<string, string> = {

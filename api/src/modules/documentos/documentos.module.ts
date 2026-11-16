@@ -12,6 +12,7 @@ import { S3StorageAdapter } from './infrastructure/s3-storage.adapter';
 import { DOCUMENTO_REPO, STORAGE, BUS } from './domain/puertos';
 import { BusEventosRedis } from '../../common/eventos/bus-eventos.redis';
 import { BusEventosMemoria } from '../../common/eventos/bus-eventos.memoria';
+import { VerificarCargaUseCase } from './application/verificar-carga.use-case';
 import { PrismaService } from '../../common/tenant/prisma.service';
 
 /**
@@ -30,6 +31,7 @@ import { PrismaService } from '../../common/tenant/prisma.service';
     ExportarDocumentosUseCase,
     AccionesDocumentoUseCase,
     ExportarZipUseCase,
+    VerificarCargaUseCase,
     { provide: DOCUMENTO_REPO, useClass: PrismaDocumentoRepositorio },
     { provide: STORAGE, useClass: S3StorageAdapter },
     {

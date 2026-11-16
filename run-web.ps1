@@ -11,6 +11,7 @@ $log = Join-Path $repo 'logs\web.log'
 New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
 Set-Location (Join-Path $repo 'web')
 $env:WEB_PORT = '8000'
+$env:WEB_HOST = '0.0.0.0'   # abierto a la red de la oficina; poner '127.0.0.1' para dejarlo solo en este equipo
 
 "$([DateTime]::Now)  compilando (npm run build)..." | Out-File $log -Append
 & npm run build *>> $log

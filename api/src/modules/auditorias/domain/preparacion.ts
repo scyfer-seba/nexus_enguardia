@@ -31,15 +31,12 @@ export interface RequisitoConDocs {
   documentos: DocumentoVinculado[];
 }
 
-const ESTADOS_SGI_INVALIDOS = ['OBSOLETO', 'NO_CONFORME'];
-
 export function estadoRequisito(r: RequisitoConDocs, fechaAuditoria: Date): EstadoRequisito {
   if (r.estadoManual === 'NO_APLICA') return 'NO_APLICA';
   if (r.documentos.length < r.documentosEsperados) return 'PENDIENTE';
 
-  const invalido = r.documentos.find(
-    (d) => ESTADOS_SGI_INVALIDOS.includes(d.estadoSgi) || !d.aprobadoPorId,
-  );
+  // Solo un documento APROBADO sirve de evidencia.
+  const invalido = r.documentos.find((d) => d.estadoSgi !== 'APROBADO' || !d.aprobadoPorId);
   if (invalido) return 'NO_CONFORME';
 
   const venceAntes = r.documentos.find(

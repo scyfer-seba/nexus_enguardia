@@ -1,11 +1,10 @@
 /**
- * ENGUARDIA SPA — Plataforma de Gestión de Personal y Control Documental
+ * NEXUS CORE — Gestión Documental (ENGUARDIA es un cliente de la plataforma)
  * -------------------------------------------------------------------------
  * Prototipo funcional de alta fidelidad (una sola pieza, datos en memoria).
  *
- * Identidad: negro (estructura), blanco (lienzo), rojo (acción y riesgo).
- * El elemento firma es el "bloque rojo" del logotipo, reutilizado como
- * marcador de navegación activa, antetítulo de sección y sello de estado.
+ * Identidad: negro (estructura), blanco (lienzo), rojo (acento y alerta).
+ * Estilo sobrio y suave: el rojo se usa solo como acento, nunca como bloque.
  *
  * Arquitectura del prototipo:
  *   tokens/CSS  → sistema de diseño
@@ -18,22 +17,23 @@
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import {
-  INSTALACIONES, CARGOS, TIPOS_DOC, TIPO, CLAVE_TIPO, TRABAJADORES, DOCUMENTOS, USUARIOS,
+  INSTALACIONES, CLIENTES, CARGOS, TIPOS_DOC, TIPO, CLAVE_TIPO, TRABAJADORES, DOCUMENTOS, USUARIOS,
   BITACORA, ENTIDADES_BITACORA, ROLES, GRUPOS_PERMISO, PANEL, CONFIG,
-  sesion, alPerderSesion, refrescarSesion, puede, api, cargarTodo, recargarBitacora, subirDocumento, subirVersion,
-  exportarCsv, abrirDocumento, descargarExpediente, pesoLegible, formatoLegible,
+  sesion, alPerderSesion, refrescarSesion, puede, api, cargarTodo, recargarBitacora, subirDocumento, subirVersion, nombrePeriodo, mesAnterior,
+  exportarCsv, descargarInformePendientes, revisarArchivo, abrirDocumento, descargarExpediente, descargarFichaPdf, pesoLegible, formatoLegible,
   formatearRut, motivoRechazo, TAMANO_MAXIMO_LEGIBLE, TOPE_DOCUMENTOS,
 } from "./datos.js";
 import {
-  FormTrabajador, FormInstalacion, FormCargo, FormTipoDocumento, FormUsuario, FormClaveUsuario, FormRol,
+  FormTrabajador, FormCliente, FormInstalacion, FormCargo, FormTipoDocumento, FormUsuario, FormClaveUsuario, FormRol,
 } from "./formularios.jsx";
 import SistemaGestion from "./modules/SistemaGestion.jsx";
 import Auditorias from "./modules/Auditorias.jsx";
 import Generador from "./modules/Generador.jsx";
 import Reportes from "./modules/Reportes.jsx";
+import Mensuales, { MensualesTrabajador, pendientesMensuales } from "./modules/Mensuales.jsx";
 import Liquidaciones from "./modules/Liquidaciones.jsx";
-import Pronexo from "./modules/Pronexo.jsx";
-import { clicable, VistaPrevia } from "./modules/_comun.jsx";
+import Envios from "./modules/Envios.jsx";
+import { clicable, useGuardado, VistaPrevia } from "./modules/_comun.jsx";
 import {
   LayoutDashboard, Users, FileText, FolderOpen, Bell, Building2, BadgeCheck,
   Shield, UserCog, ScrollText, Settings, Search, Plus, Filter, ChevronRight,
@@ -57,22 +57,22 @@ function leerTemaGuardado() {
    ═══════════════════════════════════════════════════════════════════════ */
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;450;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700&family=Inter:wght@400;450;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
 .eg, .eg *, .eg *::before, .eg *::after { box-sizing: border-box; }
 .eg {
-  --red:#D8232A; --red-700:#B0151C; --red-tint:rgba(216,35,42,.08); --red-line:rgba(216,35,42,.28);
-  --red-text:#B0151C;
-  --ink:#0B0B0C; --ink-2:#141416; --ink-3:#1E1E21; --ink-line:rgba(255,255,255,.08);
+  --red:#D1142B; --red-700:#A80F22; --red-tint:rgba(209,20,43,.07); --red-line:rgba(209,20,43,.26);
+  --red-text:#A80F22;
+  --ink:#050506; --ink-2:#101012; --ink-3:#1B1B1E; --ink-line:rgba(255,255,255,.08);
   --paper:#FFFFFF; --canvas:#F4F4F5; --line:#E6E6E9; --line-2:#F0F0F2; --line-strong:#D6D6DA;
   --surface-hover:#FBFBFC; --av-light-bg:#EFEFF1;
   --ok-bg:#F1F1F3; --ok-fg:#4A4A52;
   --activo-bg:#E7F6EC; --activo-fg:#0F7A3D; --activo-line:#BFE6CD;
   --text:#161618; --muted:#67676F; --faint:#9C9CA5;
   --r-sm:8px; --r:12px; --r-lg:16px;
-  --sh-1:0 1px 2px rgba(11,11,12,.05);
-  --sh-2:0 2px 6px rgba(11,11,12,.06), 0 1px 2px rgba(11,11,12,.04);
-  --sh-3:0 12px 32px rgba(11,11,12,.14), 0 2px 8px rgba(11,11,12,.08);
+  --sh-1:0 1px 2px rgba(11,11,12,.04);
+  --sh-2:0 2px 8px rgba(11,11,12,.05), 0 1px 2px rgba(11,11,12,.03);
+  --sh-3:0 14px 36px rgba(11,11,12,.12), 0 2px 8px rgba(11,11,12,.06);
   font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
   color:var(--text); background:var(--canvas);
   font-size:14px; line-height:1.5; -webkit-font-smoothing:antialiased;
@@ -87,7 +87,7 @@ const CSS = `
   --line-strong:rgba(255,255,255,.18); --surface-hover:#212125; --av-light-bg:#232327;
   --ok-bg:#232327; --ok-fg:#C7C7CE;
   --activo-bg:rgba(74,222,128,.14); --activo-fg:#4ADE80; --activo-line:rgba(74,222,128,.35);
-  --red-tint:rgba(216,35,42,.16); --red-line:rgba(216,35,42,.4); --red-text:#F87171;
+  --red-tint:rgba(209,20,43,.16); --red-line:rgba(209,20,43,.4); --red-text:#F87171;
   --text:#F2F2F3; --muted:#9A9AA2; --faint:#6E6E76;
   --sh-1:0 1px 2px rgba(0,0,0,.5);
   --sh-2:0 2px 10px rgba(0,0,0,.55), 0 1px 2px rgba(0,0,0,.4);
@@ -98,33 +98,29 @@ const CSS = `
 .eg :focus-visible { outline:2px solid var(--red); outline-offset:2px; border-radius:4px; }
 
 /* — tipografía — */
-.eg .display { font-family:'Barlow Condensed',Impact,sans-serif; font-weight:700;
-  text-transform:uppercase; letter-spacing:.01em; line-height:1; }
+.eg .display { font-family:'Montserrat','Inter',sans-serif; font-weight:600;
+  letter-spacing:-.01em; line-height:1.1; }
 .eg .mono { font-family:'JetBrains Mono',ui-monospace,monospace; font-variant-numeric:tabular-nums; }
-.eg .eyebrow { font-family:'Barlow Condensed',sans-serif; font-weight:600; text-transform:uppercase;
-  letter-spacing:.12em; font-size:12px; color:var(--faint); }
-.eg h1 { font-family:'Barlow Condensed',sans-serif; font-weight:700; text-transform:uppercase;
-  font-size:30px; line-height:1.05; letter-spacing:.005em; margin:0; }
+.eg .eyebrow { font-family:'Montserrat','Inter',sans-serif; font-weight:600; text-transform:uppercase;
+  letter-spacing:.14em; font-size:10.5px; color:var(--faint); }
+.eg h1 { font-family:'Montserrat','Inter',sans-serif; font-weight:600;
+  font-size:26px; line-height:1.15; letter-spacing:-.015em; margin:0; }
 .eg h2 { font-size:15px; font-weight:600; margin:0; letter-spacing:-.01em; }
 .eg .sub { color:var(--muted); font-size:13px; }
 
-/* — bloque rojo: elemento firma — */
-.eg .mark { background:var(--red); color:#fff; padding:0 .3em; display:inline-block; }
+/* — acento: palabra destacada en rojo, sin bloque — */
+.eg .mark { color:var(--red); }
 
 /* ── SIDEBAR ───────────────────────────────────────────────────────── */
 .eg .sidebar { width:252px; flex:0 0 252px; background:var(--ink); color:#fff;
   display:flex; flex-direction:column; height:100%; z-index:60; }
-.eg .brand { padding:20px 18px 16px; display:flex; align-items:center; gap:10px; }
-.eg .logo { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:21px;
-  letter-spacing:.02em; text-transform:uppercase; display:flex; }
-.eg .logo span:first-child { padding-right:5px; }
-.eg .logo span:last-child { background:var(--red); padding:0 6px; }
-.eg .brand small { display:block; font-size:10px; letter-spacing:.16em; color:rgba(255,255,255,.35);
-  text-transform:uppercase; margin-top:4px; font-family:'Barlow Condensed',sans-serif; }
+.eg .brand { padding:14px 22px 6px; display:block; }
+.eg .brand-img { display:block; width:100%; height:auto; mix-blend-mode:lighten; }
+.eg .brand-chip { display:block; border-radius:14px; background:#050506; overflow:hidden; }
 .eg .nav { flex:1; overflow-y:auto; padding:6px 10px 18px; }
 .eg .nav::-webkit-scrollbar { width:6px; }
 .eg .nav::-webkit-scrollbar-thumb { background:rgba(255,255,255,.12); border-radius:3px; }
-.eg .nav-label { font-family:'Barlow Condensed',sans-serif; font-size:11px; letter-spacing:.16em;
+.eg .nav-label { font-family:'Montserrat','Inter',sans-serif; font-size:11px; letter-spacing:.16em;
   text-transform:uppercase; color:rgba(255,255,255,.32); padding:16px 10px 7px; font-weight:600; }
 .eg .nav-item { display:flex; align-items:center; gap:11px; width:100%; padding:8px 10px;
   border:0; background:none; color:rgba(255,255,255,.62); border-radius:var(--r-sm);
@@ -294,7 +290,7 @@ const CSS = `
 .eg .kpi { background:var(--paper); border:1px solid var(--line); border-radius:var(--r-lg);
   padding:16px 18px; position:relative; overflow:hidden; transition:box-shadow .18s, transform .18s; }
 .eg .kpi:hover { box-shadow:var(--sh-2); transform:translateY(-1px); }
-.eg .kpi .n { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:40px;
+.eg .kpi .n { font-family:'Montserrat','Inter',sans-serif; font-weight:600; font-size:34px;
   line-height:.95; letter-spacing:-.01em; margin:10px 0 2px; }
 .eg .kpi .l { font-size:12px; color:var(--muted); font-weight:500; }
 .eg .ic { width:30px; height:30px; border-radius:8px; display:grid; place-items:center;
@@ -328,7 +324,7 @@ const CSS = `
 .eg .cmd-in input { flex:1; border:0; outline:none; font-size:15.5px; background:transparent; }
 .eg .cmd-list { overflow-y:auto; padding:6px; }
 .eg .cmd-sec { font-size:10.5px; font-weight:600; letter-spacing:.12em; text-transform:uppercase;
-  color:var(--faint); padding:10px 12px 5px; font-family:'Barlow Condensed',sans-serif; }
+  color:var(--faint); padding:10px 12px 5px; font-family:'Montserrat','Inter',sans-serif; }
 .eg .cmd-item { display:flex; align-items:center; gap:11px; padding:9px 12px; border-radius:var(--r-sm);
   cursor:pointer; }
 .eg .cmd-item.on { background:var(--canvas); }
@@ -383,6 +379,59 @@ const CSS = `
 @media (prefers-reduced-motion:reduce) {
   .eg *, .eg *::before, .eg *::after { animation-duration:.001ms !important; transition-duration:.001ms !important; }
 }
+
+/* ── Panel: banda de alertas, salud del archivo y cola de acción ─────────── */
+.eg .abanda { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:14px; }
+.eg .ablo { --tono:var(--faint); --tono-bg:var(--line-2); --tono-fg:var(--muted);
+  position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:12px; text-align:left;
+  padding:18px 20px 16px 24px; border:1px solid var(--line); border-radius:var(--r); background:var(--paper);
+  box-shadow:var(--sh-1); cursor:pointer; overflow:hidden;
+  transition:transform .14s ease, box-shadow .14s ease, border-color .14s ease; }
+.eg .ablo::before { content:''; position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--tono); }
+.eg .ablo:hover { transform:translateY(-1px); box-shadow:var(--sh-2); border-color:var(--line-strong); }
+.eg .ablo .top { display:flex; align-items:center; gap:9px; font-size:12.5px; font-weight:550; color:var(--muted); }
+.eg .ablo .ic { width:28px; height:28px; border-radius:8px; display:grid; place-items:center;
+  background:var(--tono-bg); color:var(--tono-fg); }
+.eg .ablo .num { font-family:'Montserrat','Inter',sans-serif; font-size:44px; font-weight:600; line-height:1;
+  letter-spacing:-.02em; font-variant-numeric:tabular-nums; color:var(--text); }
+.eg .ablo .det { font-size:12px; color:var(--faint); }
+.eg .ablo.rojo { --tono:var(--red); --tono-bg:var(--red-tint); --tono-fg:var(--red-text); }
+.eg .ablo.rojo:not(.cero) { border-color:var(--red-line); background:linear-gradient(0deg, var(--red-tint), var(--red-tint)), var(--paper); }
+.eg .ablo.rojo:not(.cero) .num { color:var(--red-text); }
+.eg .ablo.tinta { --tono:var(--text); --tono-bg:var(--line-2); --tono-fg:var(--text); }
+.eg .ablo.gris { --tono:var(--line-strong); }
+.eg .ablo.cero .num { color:var(--faint); }
+.eg .ablo.cero::before { opacity:.45; }
+
+.eg .salud { padding:16px 20px 14px; margin-bottom:14px; }
+.eg .salud-h { display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:10px; }
+.eg .salud-n { font-size:22px; font-weight:600; letter-spacing:-.01em; }
+.eg .sbar { display:flex; gap:3px; height:10px; }
+.eg .sbar i { display:block; min-width:6px; border-radius:3px; }
+.eg .s-rojo { background:var(--red); } .eg .s-tinta { background:var(--text); }
+.eg .s-gris { background:var(--line-strong); } .eg .s-ok { background:var(--activo-fg); opacity:.78; }
+.eg .sleg { display:flex; gap:18px; flex-wrap:wrap; margin-top:10px; font-size:12px; color:var(--muted); }
+.eg .sleg i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; }
+.eg .sleg b { font-weight:600; color:var(--text); margin-left:2px; }
+
+.eg .cola-tabs { display:flex; gap:7px; flex-wrap:wrap; padding:2px 18px 12px; }
+.eg .cola-tabs .chip b { margin-left:4px; font-weight:600; }
+.eg .cola-fila { display:flex; align-items:center; gap:12px; padding:12px 18px; cursor:pointer;
+  border-top:1px solid var(--line-2); transition:background .12s ease; }
+.eg .cola-fila:hover { background:var(--surface-hover); }
+.eg .cola-t { font-weight:550; font-size:13.3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.eg .cola-s { font-size:11.5px; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.eg .cola-go { color:var(--faint); flex:0 0 auto; opacity:0; transform:translateX(-3px); transition:opacity .12s, transform .12s; }
+.eg .cola-fila:hover .cola-go { opacity:1; transform:none; }
+
+.eg .cap { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-top:16px;
+  font-size:11.5px; color:var(--faint); }
+.eg .cap-bar { width:96px; height:4px; border-radius:2px; background:var(--line); overflow:hidden; }
+.eg .cap-bar i { display:block; height:100%; background:var(--faint); }
+.eg .cap.alerta { color:var(--red-text); }
+.eg .cap.alerta .cap-bar i { background:var(--red); }
+.eg .cap b { font-weight:600; }
+@media (max-width:760px) { .eg .abanda { grid-template-columns:1fr; } }
 `;
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -400,6 +449,7 @@ const dias = (s) => Math.round((new Date(s + "T00:00:00") - new Date(iso(HOY) + 
 
 const estadoDoc = (d) => {
   if (!d.vencimiento) return "permanente";
+  if (d.sinAlerta) return "no_aplica";
   const n = dias(d.vencimiento);
   if (n < 0) return "vencido";
   if (n === 0) return "hoy";
@@ -421,6 +471,7 @@ const ESTADO_META = {
   pronto: { label: "Por vencer", cls: "b-pronto" },
   vigente: { label: "Vigente", cls: "b-ok" },
   permanente: { label: "Sin vencimiento", cls: "b-perm" },
+  no_aplica: { label: "Sin vínculo vigente", cls: "b-perm" },
 };
 
 /* Los roles, el catálogo de permisos y la matriz ya no se declaran aquí: los
@@ -554,9 +605,105 @@ function AlmacenamientoConfig({ aviso }) {
   );
 }
 
+/** Configuración → Notificaciones: avisos preventivos de vencimiento por correo (un correo por documento). */
+function NotificacionesConfig({ aviso }) {
+  const [c, setC] = useState(null);
+  const [activo, setActivo] = useState(false);
+  const [correos, setCorreos] = useState([]);
+  const [nuevo, setNuevo] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const aplicar = (r) => { setC(r); setActivo(r.activo); setCorreos(r.destinatarios); };
+  useEffect(() => { api.alertasCorreo().then(aplicar).catch((e) => aviso(e.detail ?? e.message)); }, []);
+  if (!c) return <div className="card"><div className="card-b sub">Cargando…</div></div>;
+
+  const sucio = activo !== c.activo || correos.join() !== c.destinatarios.join();
+  const agregar = () => {
+    const v = nuevo.trim().toLowerCase();
+    if (!v) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return aviso("Ese correo no es válido");
+    if (!correos.includes(v)) setCorreos([...correos, v]);
+    setNuevo("");
+  };
+  const guardar = async () => {
+    setOcupado(true);
+    try { aplicar(await api.fijarAlertasCorreo({ activo, destinatarios: correos })); aviso("Notificaciones guardadas"); }
+    catch (e) { aviso(e.detail ?? (e.errores ? e.errores.map((x) => x.mensaje).join(" · ") : e.message)); }
+    setOcupado(false);
+  };
+  const probar = async () => {
+    setOcupado(true);
+    try { const r = await api.probarAlertasCorreo(); aviso(`Correo de prueba enviado a ${r.enviadoA.join(", ")}`); }
+    catch (e) { aviso(e.detail ?? e.message); }
+    setOcupado(false);
+  };
+  const fila = (l, v) => <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0" }}><span className="sub">{l}</span><span style={{ textAlign: "right" }}>{v}</span></div>;
+
+  return (
+    <div className="card">
+      <div className="card-h">
+        <div className="grow">
+          <h2>Avisos de vencimiento por correo</h2>
+          <div className="sub">Se envía un solo correo por documento cuando entra a su ventana de aviso (los días de anticipación de su tipo, p. ej. 30). No se avisa de documentos que ya vencieron.</div>
+        </div>
+        <span className={`badge ${c.activo ? "b-ok" : "b-perm"}`}>{c.activo ? "Activo" : "Apagado"}</span>
+      </div>
+      <div className="card-b">
+        {fila("Servidor de correo", c.smtpConfigurado
+          ? <span className="badge b-ok">Configurado</span>
+          : <span className="badge b-vencido">Sin configurar · falta SMTP_URL en api/.env</span>)}
+        {fila("Remitente", <span className="mono" style={{ fontSize: 12.5 }}>{c.desde ?? "—"}</span>)}
+        {fila("Último aviso enviado", c.ultimoEnvio ? new Date(c.ultimoEnvio).toLocaleString("es-CL") : "Ninguno todavía")}
+        {fila("Avisos de los últimos 30 días", <span className="mono">{c.enviados30d}</span>)}
+
+        <label style={{ display: "flex", alignItems: "center", gap: 9, margin: "16px 0 12px", fontSize: 13.5, cursor: "pointer" }}>
+          <input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} />
+          Enviar avisos automáticos (de lunes a domingo, entre las 8:00 y las 18:00)
+        </label>
+
+        <div style={{ fontSize: 12, marginBottom: 6 }}>Destinatarios</div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+          {correos.length === 0 && <span className="sub" style={{ fontSize: 12.5 }}>Todavía no hay destinatarios.</span>}
+          {correos.map((m) => (
+            <span key={m} className="badge b-perm" style={{ height: 26, paddingRight: 4 }}>
+              {m}
+              <button type="button" className="btn btn--icon btn--quiet" aria-label={`Quitar ${m}`} style={{ width: 20, height: 20 }}
+                onClick={() => setCorreos(correos.filter((x) => x !== m))}><X size={12} /></button>
+            </span>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <input className="input" type="email" placeholder="nombre@empresa.cl" value={nuevo} style={{ width: 280 }}
+            onChange={(e) => setNuevo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), agregar())} />
+          <button className="btn btn--sm" onClick={agregar} disabled={!nuevo.trim()}><Plus size={14} /> Agregar</button>
+        </div>
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 18 }}>
+          <button className="btn btn--red btn--sm" disabled={ocupado || !sucio} onClick={guardar}>Guardar</button>
+          <button className="btn btn--sm" disabled={ocupado || sucio || !c.smtpConfigurado || correos.length === 0} onClick={probar}
+            title={sucio ? "Guarda los cambios para probar con la lista actual" : undefined}>
+            <Mail size={14} /> Enviar correo de prueba
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Bloque de alerta del panel. El número manda; la urgencia se lee por tono (rojo, tinta, gris) sin salirse de la paleta. */
+function AlertaBloque({ tono, icon: Icon, n, titulo, detalle, onClick }) {
+  return (
+    <button type="button" className={`ablo ${tono} ${n === 0 ? "cero" : ""}`} onClick={onClick}>
+      <span className="top"><span className="ic"><Icon size={15} /></span>{titulo}</span>
+      <span className="num">{n}</span>
+      <span className="det">{detalle}</span>
+    </button>
+  );
+}
+
 function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
   const [alm, setAlm] = useState(null);
   useEffect(() => { if (puede("adm.config")) api.almacenamiento().then(setAlm).catch(() => {}); }, []);
+  const [cola, setCola] = useState("todos");
   const stats = useMemo(() => {
     const g = { vencido: 0, hoy: 0, critico: 0, pronto: 0, vigente: 0, permanente: 0 };
     DOCUMENTOS.forEach((d) => { g[estadoDoc(d)]++; });
@@ -567,17 +714,24 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
     DOCUMENTOS.filter((d) => ["vencido", "hoy", "critico"].includes(estadoDoc(d)))
       .sort((a, b) => dias(a.vencimiento) - dias(b.vencimiento)), []);
 
-  // La curva de vencimientos y el cumplimiento por instalación los calcula
-  // PostgreSQL sobre v_documento_estado. Contar 35.000 documentos en el
-  // navegador funciona con datos de prueba y se cae con los de un cliente.
-  const tramos = PANEL.tramos?.length
-    ? PANEL.tramos
-    : Array.from({ length: 8 }, (_, i) => ({ desde: i * 15, hasta: i * 15 + 14, n: 0 }));
-
-  const cumplimiento = useMemo(
-    () => [...(PANEL.cumplimiento ?? [])].sort((a, b) => a.pct - b.pct),
-    [],
-  );
+  const pendMens = (PANEL.faltantes ?? []).filter((f) => f.origen === "periodo");
+  const faltaInst = (PANEL.faltantes ?? []).filter((f) => f.origen === "instalacion");
+  const faltaDesv = (PANEL.faltantes ?? []).filter((f) => f.origen === "desvinculacion");
+  const porTrab = Object.values(faltaInst.reduce((g, f) => ((g[f.id] ??= { ...f, faltan: [] }).faltan.push(f.falta), g), {}));
+  const semana = stats.hoy + stats.critico;
+  const alDia = stats.vigente + stats.permanente;
+  const total = DOCUMENTOS.length;
+  const pctAlDia = total ? Math.round((alDia / total) * 100) : 100;
+  const segmentos = [
+    { n: stats.vencido, cls: "s-rojo", l: "Vencidos" },
+    { n: semana, cls: "s-tinta", l: "Esta semana" },
+    { n: stats.pronto, cls: "s-gris", l: "30 días" },
+    { n: alDia, cls: "s-ok", l: "Al día" },
+  ];
+  const visibles = urgentes.filter((d) => {
+    const e = estadoDoc(d);
+    return cola === "todos" ? true : cola === "vencidos" ? e === "vencido" : e !== "vencido";
+  });
 
   return (
     <>
@@ -589,113 +743,98 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
           onClick={() => exportarCsv("/v1/documentos/exportar", {}, "control-documental").catch((e) => aviso(e.message))}>
           <Download size={15} /> Exportar reporte
         </button>
+        <button className="btn btn--red" onClick={() => descargarInformePendientes().catch((e) => aviso(e.message))}>
+          <FileText size={15} /> Generar informe
+        </button>
         {puede("personal.crear") && (
           <button className="btn btn--red" onClick={nuevoTrabajador}><Plus size={15} /> Nuevo trabajador</button>
         )}
       </PageHead>
 
-      {/* 3 columnas (6 tarjetas = 3×2, sin una huérfana en segunda fila); baja a 2 y 1 en pantallas chicas. */}
-      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(max(168px,calc((100% - 28px) / 3)),1fr))", marginBottom: 14 }}>
-        <Kpi icon={AlertTriangle} n={stats.vencido} l="Documentos vencidos" hot
-          onClick={() => ir("control", { estado: "vencido" })}
-          foot={<span style={{ color: "rgba(255,255,255,.6)" }}>Requieren acción inmediata</span>} />
-        <Kpi icon={FileClock} n={stats.hoy + stats.critico} l="Vencen esta semana"
-          onClick={() => ir("control", { estado: "semana" })} foot={<><CircleDot size={11} /> {stats.hoy} vencen hoy</>} />
-        <Kpi icon={Clock} n={stats.pronto} l="Por vencer en 30 días"
-          onClick={() => ir("control", { estado: "pronto" })} foot={<>Alertas ya programadas</>} />
-        <Kpi icon={Users} n={activos.length} l="Trabajadores activos"
-          onClick={() => ir("personal")} foot={<>{TRABAJADORES.length - activos.length} desvinculado(s)</>} />
-        <Kpi icon={Building2} n={INSTALACIONES.length} l="Instalaciones"
-          onClick={() => ir("instalaciones")} foot={<>{INSTALACIONES.filter((i) => i.turnos === "24/7").length} operan 24/7</>} />
-        <Kpi icon={FileCheck2} n={DOCUMENTOS.length} l="Documentos en archivo"
-          onClick={() => ir("control")} foot={<>{stats.vigente + stats.permanente} sin observaciones</>} />
-        {alm && <Kpi icon={HardDrive} n={`${Math.round(alm.porcentaje)}%`} l="Almacenamiento" hot={alm.enAlerta}
-          onClick={() => ir("config")} foot={<>{pesoLegible(alm.usadoBytes)} de {pesoLegible(alm.limiteBytes)}{alm.enAlerta ? " · sobre el umbral" : ""}</>} />}
+      {/* Las tres alertas de documentos, lo primero que se ve. Cada una lleva a su lista filtrada. */}
+      <div className="abanda">
+        <AlertaBloque tono="rojo" icon={AlertTriangle} n={stats.vencido} titulo="Vencidos"
+          detalle={stats.vencido ? "Requieren acción inmediata" : "Nada vencido"}
+          onClick={() => ir("control", { estado: "vencido" })} />
+        <AlertaBloque tono="tinta" icon={FileClock} n={semana} titulo="Vencen esta semana"
+          detalle={stats.hoy ? `${stats.hoy} vencen hoy` : "Ninguno vence hoy"}
+          onClick={() => ir("control", { estado: "semana" })} />
+        <AlertaBloque tono="gris" icon={Clock} n={stats.pronto} titulo="Por vencer en 30 días"
+          detalle="Para ir planificando renovaciones"
+          onClick={() => ir("control", { estado: "pronto" })} />
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: "minmax(0,1.35fr) minmax(0,1fr)", alignItems: "start" }}>
-        <div className="grid">
-          {/* Vencimientos por tramo, en tarjetas */}
-          <div className="card">
-            <div className="card-h">
-              <div className="grow">
-                <h2>Vencimientos de los próximos 120 días</h2>
-                <div className="sub">Agrupados en tramos de 15 días para planificar renovaciones</div>
-              </div>
-            </div>
-            <div className="card-b">
-              <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(96px,1fr))", gap: 10 }}>
-                {tramos.map((t, i) => (
-                  <div key={i} className="kpi" style={{ padding: "12px 14px" }}>
-                    <div className="n mono" style={{ fontSize: 26, color: i === 0 ? "var(--red)" : "var(--text)" }}>{t.n}</div>
-                    <div className="l">{t.desde}–{t.hasta} d</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+      {/* Lo que falta (no es que venza): mensuales pedidos, requisitos de instalación y cierre de desvinculaciones. */}
+      <div className="abanda">
+        <AlertaBloque tono="tinta" icon={CalendarDays} n={pendMens.length} titulo="Documentos mensuales pendientes"
+          detalle={pendMens.length ? `De ${new Set(pendMens.map((f) => f.id)).size} trabajador(es)` : "Todos los períodos al día"}
+          onClick={() => ir("mensuales")} />
+        <AlertaBloque tono="rojo" icon={FileX2} n={faltaInst.length} titulo="Faltan por requisito de instalación"
+          detalle={faltaInst.length ? `En ${porTrab.length} trabajador(es) · detalle abajo` : "Instalaciones completas"}
+          onClick={() => document.getElementById("falta-inst")?.scrollIntoView({ behavior: "smooth" })} />
+        <AlertaBloque tono="gris" icon={FileCheck2} n={faltaDesv.length} titulo="Cierre de desvinculaciones"
+          detalle={faltaDesv.length ? "Finiquito firmado o comprobante de término" : "Todo el cierre documentado"}
+          onClick={() => ir("alertas")} />
+      </div>
 
-          {/* Cumplimiento por instalación */}
-          <div className="card">
-            <div className="card-h">
-              <div className="grow">
-                <h2>Cumplimiento por instalación</h2>
-                <div className="sub">Porcentaje de documentos al día sobre el total de la dotación</div>
-              </div>
-              <button className="btn btn--sm btn--quiet" onClick={() => ir("instalaciones")}>Ver todas <ChevronRight size={14} /></button>
+      {/* Salud del archivo: la misma información en una sola barra. */}
+      <div className="card salud">
+        <div className="salud-h">
+          <div><span className="mono salud-n">{pctAlDia}%</span><span className="sub"> del archivo al día</span></div>
+          <div className="sub">{total.toLocaleString("es-CL")} documentos · {activos.length} trabajadores activos</div>
+        </div>
+        <div className="sbar" role="img" aria-label={`${pctAlDia}% de los documentos al día`}>
+          {segmentos.filter((s) => s.n > 0).map((s) => <i key={s.l} className={s.cls} style={{ flexGrow: s.n }} />)}
+        </div>
+        <div className="sleg">
+          {segmentos.map((s) => <span key={s.l}><i className={s.cls} />{s.l} <b className="mono">{s.n.toLocaleString("es-CL")}</b></span>)}
+        </div>
+      </div>
+
+      <div className="grid" style={{ gridTemplateColumns: "minmax(0,1.5fr) minmax(0,1fr)", alignItems: "start" }}>
+        {/* Cola de acción */}
+        <div className="card">
+          <div className="card-h">
+            <div className="grow">
+              <h2>Cola de acción</h2>
+              <div className="sub">Lo que hay que resolver, de lo más urgente a lo menos</div>
             </div>
-            <div className="card-b" style={{ display: "grid", gap: 15 }}>
-              {cumplimiento.map((i) => (
-                <div key={i.id}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 7 }}>
-                    <b style={{ fontWeight: 550, fontSize: 13.5 }}>{i.nombre}</b>
-                    <span style={{ fontSize: 12, color: "var(--faint)" }}>{i.dotacion} personas · {i.docs} documentos</span>
-                    {/* 0 documentos no es "100% al día": sería tranquilidad falsa. */}
-                    {i.docs === 0
-                      ? <span style={{ marginLeft: "auto", fontSize: 12, color: "var(--faint)" }}>Sin documentos</span>
-                      : <span className="mono" style={{ marginLeft: "auto", fontSize: 13, fontWeight: 600, color: i.pct < 85 ? "var(--red)" : "var(--text)" }}>{i.pct}%</span>}
+            <span className="badge b-vencido mono">{urgentes.length}</span>
+          </div>
+          <div className="cola-tabs">
+            {[["todos", "Todos", urgentes.length],
+              ["vencidos", "Vencidos", stats.vencido],
+              ["semana", "Esta semana", semana]].map(([id, l, n]) => (
+              <button key={id} type="button" className={`chip ${cola === id ? "on" : ""}`} onClick={() => setCola(id)}>
+                {l} <b className="mono">{n}</b>
+              </button>
+            ))}
+          </div>
+          <div style={{ maxHeight: 420, overflowY: "auto" }}>
+            {visibles.length === 0 && (
+              <div style={{ padding: "26px 18px", textAlign: "center" }} className="sub">Nada pendiente en esta lista.</div>
+            )}
+            {visibles.slice(0, 12).map((d) => {
+              const t = trabajador(d.trabajadorId);
+              return (
+                <div key={d.id} className="cola-fila" onClick={() => verDoc(d)}>
+                  <div className="av light">{t.iniciales}</div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="cola-t">{TIPO[d.tipoId].nombre}</div>
+                    <div className="cola-s">{t.nombres} {t.apellidos} · {cargoDe(t).nombre}</div>
                   </div>
-                  <div className="bar"><i className={i.pct < 85 ? "red" : ""} style={{ width: `${i.docs === 0 ? 0 : i.pct}%` }} /></div>
+                  <Estado doc={d} />
+                  <ChevronRight size={15} className="cola-go" />
                 </div>
-              ))}
-            </div>
+              );
+            })}
+          </div>
+          <div style={{ padding: 12 }}>
+            <button className="btn" style={{ width: "100%" }} onClick={() => ir("alertas")}>Ir a alertas <ArrowUpRight size={14} /></button>
           </div>
         </div>
 
         <div className="grid">
-          {/* Cola de acción */}
-          <div className="card">
-            <div className="card-h">
-              <div className="grow">
-                <h2>Cola de acción</h2>
-                <div className="sub">Lo que hay que resolver hoy</div>
-              </div>
-              <span className="badge b-vencido mono">{urgentes.length}</span>
-            </div>
-            <div style={{ maxHeight: 340, overflowY: "auto" }}>
-              {urgentes.slice(0, 9).map((d) => {
-                const t = trabajador(d.trabajadorId);
-                return (
-                  <div key={d.id} onClick={() => verDoc(d)}
-                    style={{ display: "flex", gap: 11, padding: "12px 18px", borderBottom: "1px solid var(--line-2)", cursor: "pointer", alignItems: "center" }}>
-                    <div className="av light">{t.iniciales}</div>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontWeight: 550, fontSize: 13.3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {TIPO[d.tipoId].nombre}
-                      </div>
-                      <div style={{ fontSize: 11.5, color: "var(--faint)" }}>{t.nombres} {t.apellidos} · {instDe(t).nombre}</div>
-                    </div>
-                    <Estado doc={d} dense />
-                  </div>
-                );
-              })}
-            </div>
-            <div style={{ padding: 12 }}>
-              <button className="btn" style={{ width: "100%" }} onClick={() => ir("alertas")}>Ir a alertas <ArrowUpRight size={14} /></button>
-            </div>
-          </div>
-
-          {/* Últimos ingresos */}
           <div className="card">
             <div className="card-h"><div className="grow"><h2>Últimas incorporaciones</h2></div></div>
             <div className="card-b" style={{ display: "grid", gap: 12 }}>
@@ -712,7 +851,6 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
             </div>
           </div>
 
-          {/* Actividad */}
           <div className="card">
             <div className="card-h">
               <div className="grow"><h2>Actividad reciente</h2></div>
@@ -732,6 +870,40 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
           </div>
         </div>
       </div>
+
+      {/* Capacidad: una línea al pie, solo informa. Pasa a rojo cuando se supera el umbral. */}
+      {alm && (
+        <div className={`cap ${alm.enAlerta ? "alerta" : ""}`} title="Espacio que ocupa la plataforma (archivos y base de datos)">
+          <HardDrive size={13} />
+          <span>Almacenamiento {Math.round(alm.porcentaje)}% · {pesoLegible(alm.usadoBytes)} de {pesoLegible(alm.limiteBytes)}</span>
+          <span className="cap-bar"><i style={{ width: `${Math.min(100, alm.porcentaje)}%` }} /></span>
+          {alm.enAlerta && <b>Sobre el umbral del {alm.alertaPct}%</b>}
+        </div>
+      )}
+      {porTrab.length > 0 && (
+        <div className="card" id="falta-inst" style={{ marginTop: 14 }}>
+          <div className="card-h">
+            <span className="badge b-vencido mono">{porTrab.length}</span>
+            <div className="grow"><h2>Faltantes por trabajador · requisito de instalación</h2>
+              <div className="sub">Documentos que la instalación del trabajador exige y que no están en su expediente.</div></div>
+          </div>
+          <div className="tblwrap">
+            <table className="tbl">
+              <thead><tr><th>Trabajador</th><th>Instalación</th><th>Le falta</th><th></th></tr></thead>
+              <tbody>
+                {porTrab.map((f) => (
+                  <tr key={f.id} onClick={() => verFicha(f.id)}>
+                    <td><b>{f.nombres} {f.apellidos}</b> <span className="mono sub">{formatearRut(f.rut)}</span></td>
+                    <td style={{ fontSize: 13, color: "var(--muted)" }}>{f.instalacion ?? "—"}</td>
+                    <td>{f.faltan.map((k) => <span key={k} className="badge b-vencido" style={{ margin: "2px 4px 2px 0" }}>{TIPO[CLAVE_TIPO[k]]?.nombre ?? k}</span>)}</td>
+                    <td><ChevronRight size={15} className="rowgo" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -763,13 +935,15 @@ const FILTROS_ESTADO = [
   { id: "hoy", label: "Vencen hoy", red: true },
   { id: "critico", label: "7 días" },
   { id: "pronto", label: "30 días" },
+  { id: "por_vencer", label: "Por vencer (hasta 30 días)" },
   { id: "vigente", label: "Vigentes" },
 ];
 /** Los cuadros de alerta del panel y el badge del topbar agrupan más de un
  *  estado (p.ej. "vencidos" = vencido+hoy). No son chips propios —para no
  *  tocar los filtros que ya se usan todos los días— pero sí necesitan un
  *  `estadoInicial` válido al llegar desde el enlace: se resuelven aquí. */
-const FILTROS_COMPUESTOS = { vencido_hoy: ["vencido", "hoy"], semana: ["hoy", "critico"] };
+// por_vencer: vigentes que vencen en 30 días o menos (es el filtro al que llevan los correos de aviso).
+const FILTROS_COMPUESTOS = { vencido_hoy: ["vencido", "hoy"], semana: ["hoy", "critico"], por_vencer: ["hoy", "critico", "pronto"] };
 const cumpleFiltroEstado = (d, id) => {
   if (id === "todos") return true;
   const compuesto = FILTROS_COMPUESTOS[id];
@@ -787,7 +961,7 @@ function Documentos({ eyebrow, titulo, sub, tipos, verDoc, verFicha, aviso, esta
   // `d.tipoId`, que desde que existe la API es un UUID. Ninguna fila casaba y
   // seis módulos salían vacíos. Ahora se compara contra la clave del tipo.
   const base = useMemo(
-    () => (tipos ? DOCUMENTOS.filter((d) => tipos.includes(d.clave)) : DOCUMENTOS),
+    () => (tipos ? DOCUMENTOS.filter((d) => tipos.includes(d.clave)) : DOCUMENTOS.filter((d) => !TIPO[d.tipoId]?.periodico)),
     [tipos],
   );
 
@@ -1199,28 +1373,55 @@ function DocDrawer({ doc, cerrar, verFicha, aviso, recargar }) {
  * punto de abandono: quien digitaliza una carpeta de veinte documentos quiere
  * soltarlos todos y clasificar después.
  */
-function SubirDocumentos({ trabajador, archivos, cerrar, terminado, aviso, tipoInicial }) {
+function SubirDocumentos({ trabajador, archivos, cerrar, terminado, aviso, tipoInicial, periodoInicial }) {
   const [tipoId, setTipoId] = useState(tipoInicial || TIPOS_DOC[0]?.id || "");
   const [emision, setEmision] = useState(iso(HOY));
   const [vencimiento, setVencimiento] = useState("");
+  const [periodo, setPeriodo] = useState(periodoInicial || mesAnterior());
   const [subiendo, setSubiendo] = useState(false);
   const [progreso, setProgreso] = useState(0);
   const [error, setError] = useState(null);
+  // Avisos de los controles previos; con avisos el botón pasa a «Subir igual» y el usuario decide.
+  const [avisos, setAvisos] = useState(null);
+  const [revisando, setRevisando] = useState(false);
+  useEffect(() => setAvisos(null), [tipoId, emision, vencimiento, periodo]);
 
   const tipo = TIPO[tipoId];
   // "Renovable" (venceOpcional): lleva avisos pero no obliga a poner fecha.
   const faltaVencimiento = tipo?.vence && !tipo?.venceOpcional && !vencimiento;
+  // Tipos que se piden cada mes: un documento por período, y el período es obligatorio.
+  const variosEnPeriodo = tipo?.periodico && archivos.length > 1;
+  const sinPeriodo = tipo?.periodico && !periodo;
 
   const confirmar = async () => {
-    setSubiendo(true); setError(null);
+    setError(null);
+    if (!avisos) {
+      setRevisando(true);
+      try {
+        const lista = [];
+        if (tipoInicial && tipoId !== tipoInicial) lista.push(`Se pidió «${TIPO[tipoInicial]?.nombre}» y elegiste «${tipo?.nombre}».`);
+        // Los de un tipo mensual se revisan por período, no por vigencia: solo importa que el archivo no se repita.
+        for (const a of archivos) {
+          lista.push(...(await revisarArchivo(a, {
+            trabajadorId: trabajador.id, tipoDocumentoId: tipoId,
+            fechaEmision: tipo?.periodico ? undefined : emision, fechaVencimiento: tipo?.periodico ? undefined : vencimiento,
+          })));
+        }
+        const unicos = [...new Set(lista)];
+        if (unicos.length) { setAvisos(unicos); setRevisando(false); return; }
+      } catch (e) { /* si el control falla, no se frena la carga */ }
+      setRevisando(false);
+    }
+    setSubiendo(true);
     try {
       for (let i = 0; i < archivos.length; i++) {
         await subirDocumento({
           archivo: archivos[i],
           trabajadorId: trabajador.id,
           tipoDocumentoId: tipoId,
-          fechaEmision: emision || undefined,
-          fechaVencimiento: vencimiento || undefined,
+          fechaEmision: tipo?.periodico ? undefined : emision || undefined,
+          fechaVencimiento: tipo?.periodico ? undefined : vencimiento || undefined,
+          periodo: tipo?.periodico ? periodo : undefined,
         });
         setProgreso(i + 1);
       }
@@ -1267,22 +1468,48 @@ function SubirDocumentos({ trabajador, archivos, cerrar, terminado, aviso, tipoI
                 {TIPOS_DOC.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
               </select>
             </div>
+            {tipo?.periodico ? (
+              <div className="field">
+                <label>Período (mes que cubre el documento)</label>
+                <input type="month" className="input" value={periodo} onChange={(e) => setPeriodo(e.target.value)} disabled={subiendo} />
+                <div className="sub" style={{ marginTop: 6 }}>
+                  {variosEnPeriodo
+                    ? "Cada período es un documento distinto: carga un archivo por vez."
+                    : "Cada mes es su propio documento. Para corregir uno ya cargado, ábrelo y carga una versión nueva."}
+                </div>
+              </div>
+            ) : (
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <div className="field">
                 <label>Fecha de emisión</label>
-                <input type="date" className="input" value={emision} onChange={(e) => setEmision(e.target.value)} disabled={subiendo} />
+                <input type="date" className="input" value={emision} disabled={subiendo} onChange={(e) => {
+                  setEmision(e.target.value);
+                  // Vigencia fija del tipo (prevención 12 meses): el vencimiento se propone solo, se puede corregir.
+                  if (tipo?.vigenciaMeses && e.target.value) {
+                    const d = new Date(e.target.value + "T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() + tipo.vigenciaMeses);
+                    setVencimiento(d.toISOString().slice(0, 10));
+                  }
+                }} />
               </div>
               <div className="field">
                 <label>Vencimiento {tipo?.vence && !tipo?.venceOpcional ? "(obligatorio)" : "(opcional)"}</label>
                 <input type="date" className="input" value={vencimiento} onChange={(e) => setVencimiento(e.target.value)} disabled={subiendo} />
               </div>
             </div>
+            )}
             {tipo?.vence && (
               <div className="sub">
                 Se avisará {(tipo.diasAlerta ?? []).join(", ")} días antes del vencimiento.
               </div>
             )}
           </div>
+
+          {avisos && (
+            <div style={{ marginTop: 18, background: "var(--amber-tint, #fff4dc)", color: "var(--ink)", border: "1px solid var(--line)", padding: 12, borderRadius: "var(--r)", fontSize: 13 }}>
+              <b>Revisa antes de subir:</b>
+              <ul style={{ margin: "6px 0 0 18px", padding: 0 }}>{avisos.map((a, i) => <li key={i} style={{ marginBottom: 4 }}>{a}</li>)}</ul>
+            </div>
+          )}
 
           {error && (
             <div style={{ marginTop: 18, background: "var(--red-tint)", color: "var(--red-text)", padding: 12, borderRadius: "var(--r)", fontSize: 13 }}>
@@ -1293,8 +1520,8 @@ function SubirDocumentos({ trabajador, archivos, cerrar, terminado, aviso, tipoI
 
         <div className="drawer-f">
           {!subiendo && <button className="btn" onClick={cerrar}>Cancelar</button>}
-          <button className="btn btn--red" onClick={confirmar} disabled={subiendo || faltaVencimiento}>
-            {subiendo ? `Subiendo ${progreso}/${archivos.length}…` : <><Upload size={15} /> Cargar {archivos.length} documento(s)</>}
+          <button className="btn btn--red" onClick={confirmar} disabled={subiendo || revisando || faltaVencimiento || variosEnPeriodo || sinPeriodo}>
+            {subiendo ? `Subiendo ${progreso}/${archivos.length}…` : revisando ? "Revisando…" : avisos ? <><Upload size={15} /> Subir igual</> : <><Upload size={15} /> Cargar {archivos.length} documento(s)</>}
           </button>
         </div>
       </aside>
@@ -1306,7 +1533,7 @@ function SubirDocumentos({ trabajador, archivos, cerrar, terminado, aviso, tipoI
    ALERTAS
    ═══════════════════════════════════════════════════════════════════════ */
 
-function Alertas({ verDoc, verFicha, aviso, recargar }) {
+function Alertas({ verDoc, verFicha, aviso, recargar, ir }) {
   const [editandoTipo, setEditandoTipo] = useState(null);
   const [abiertos, setAbiertos] = useState({});
 
@@ -1328,7 +1555,8 @@ function Alertas({ verDoc, verFicha, aviso, recargar }) {
      completa como si nadie tuviera credencial. El cálculo correcto lo hace
      ahora PostgreSQL contra `cargos.tiposObligatorios` y llega en el panel:
      además de OS-10, cubre cualquier documento que el cargo exija. */
-  const faltantes = PANEL.faltantes ?? [];
+  const faltantes = (PANEL.faltantes ?? []).filter((f) => f.origen !== "periodo");
+  const mensualesPend = pendientesMensuales().length;
 
   const Seccion = ({ id, titulo, desc, docs, cls, sinFecha: faltaFecha }) => (
     <div className="card" style={{ marginBottom: 14 }}>
@@ -1424,6 +1652,17 @@ function Alertas({ verDoc, verFicha, aviso, recargar }) {
       <Seccion id="sinfecha" titulo="Sin fecha de vencimiento" cls="b-pronto" sinFecha
         desc="Tipos que vencen (OS-10, exámenes, cédula) cargados sin fecha: no generan avisos hasta que se les fije una." docs={sinFecha} />
 
+      {mensualesPend > 0 && (
+        <div className="card" style={{ marginBottom: 16, cursor: "pointer" }} {...clicable(() => ir("mensuales"))}>
+          <div className="card-h">
+            <span className="badge b-pronto mono">{mensualesPend}</span>
+            <div className="grow"><h2>Documentos mensuales pendientes</h2>
+              <div className="sub">Asistencia, Previred y liquidaciones que se pidieron el primer día hábil del mes. Se ven por separado.</div></div>
+            <ChevronRight size={16} />
+          </div>
+        </div>
+      )}
+
       <div className="card">
         <div className="card-h">
           <span className="badge b-pronto mono">{faltantes.length}</span>
@@ -1439,7 +1678,7 @@ function Alertas({ verDoc, verFicha, aviso, recargar }) {
               <thead><tr><th>Trabajador</th><th>Cargo</th><th>Instalación</th><th>Falta</th><th>Ingreso</th><th></th></tr></thead>
               <tbody>
                 {faltantes.slice(0, 80).map((f) => (
-                  <tr key={`${f.id}-${f.falta}`} onClick={() => verFicha(f.id)}>
+                  <tr key={`${f.id}-${f.falta}-${f.periodo ?? ""}`} onClick={() => verFicha(f.id)}>
                     <td><div className="who"><div className="av light" style={{ width: 26, height: 26, fontSize: 10 }}>
                       {(f.nombres?.[0] ?? "") + (f.apellidos?.[0] ?? "")}</div>
                       <div><b>{f.nombres} {f.apellidos}</b><span className="mono">{formatearRut(f.rut)}</span></div></div></td>
@@ -1447,8 +1686,14 @@ function Alertas({ verDoc, verFicha, aviso, recargar }) {
                     <td style={{ fontSize: 13, color: "var(--muted)" }}>{f.instalacion ?? "—"}</td>
                     <td>
                       <span className="badge b-vencido">{TIPO[CLAVE_TIPO[f.falta]]?.nombre ?? f.falta}</span>
+                      {f.origen === "periodo" && (
+                        <span className="mono" style={{ fontSize: 11.5, marginLeft: 6 }}>{nombrePeriodo(f.periodo)}</span>
+                      )}
                       {f.origen === "instalacion" && (
                         <span className="sub" style={{ fontSize: 11, marginLeft: 6 }}>lo pide la instalación</span>
+                      )}
+                      {f.origen === "desvinculacion" && (
+                        <span className="sub" style={{ fontSize: 11, marginLeft: 6 }}>por desvinculación</span>
                       )}
                     </td>
                     <td className="mono" style={{ fontSize: 12.5 }}>{fmt(String(f.fechaIngreso).slice(0, 10))}</td>
@@ -1484,7 +1729,8 @@ function antiguedadTexto(ingreso) {
 }
 
 function resumenDocs(id) {
-  const docs = DOCUMENTOS.filter((d) => d.trabajadorId === id);
+  // Los mensuales (asistencia, liquidación, Previred) tienen su propia pestaña.
+  const docs = DOCUMENTOS.filter((d) => d.trabajadorId === id && !TIPO[d.tipoId]?.periodico);
   const malos = docs.filter((d) => ["vencido", "hoy"].includes(estadoDoc(d))).length;
   const tibios = docs.filter((d) => ["critico", "pronto"].includes(estadoDoc(d))).length;
   return { total: docs.length, malos, tibios, docs };
@@ -1519,11 +1765,14 @@ function documentosSolicitados(t) {
     .sort((a, b) => (a.doc ? 1 : 0) - (b.doc ? 1 : 0) || a.td.nombre.localeCompare(b.td.nombre));
 }
 
+// «Ver dotación» de una instalación abre Personal ya filtrado por ella (se consume una sola vez).
+const personalDe = { inst: null };
+
 function Personal({ verFicha, aviso, recargar }) {
   const [nuevo, setNuevo] = useState(false);
   const [zip, setZip] = useState(false);
   const [q, setQ] = useState("");
-  const [inst, setInst] = useState("todas");
+  const [inst, setInst] = useState(() => { const i = personalDe.inst; personalDe.inst = null; return i ?? "todas"; });
   const [cargo, setCargo] = useState("todos");
   const [estado, setEstado] = useState("Activo");
 
@@ -1633,6 +1882,7 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
   const [over, setOver] = useState(false);
   const [pendientes, setPendientes] = useState([]);
   const [tipoObjetivo, setTipoObjetivo] = useState(null); // tipo preseleccionado al cargar un solicitado
+  const [periodoObjetivo, setPeriodoObjetivo] = useState(null); // período preseleccionado (tipos mensuales)
   const [editando, setEditando] = useState(false);
   const [cuenta, setCuenta] = useState(null);
   const [historial, setHistorial] = useState(null);
@@ -1675,7 +1925,8 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
 
   // Abre el selector de archivo; si viene un tipo, queda preseleccionado en el
   // drawer de carga (para el "Cargar" de un documento solicitado).
-  const pedirArchivoPara = (tipoId) => { setTipoObjetivo(tipoId ?? null); inputRef.current?.click(); };
+  const pedirArchivoPara = (tipoId, periodo) => { setTipoObjetivo(tipoId ?? null); setPeriodoObjetivo(periodo ?? null); inputRef.current?.click(); };
+  const mensualesPendientes = pendientesMensuales().filter((f) => f.id === id).length;
   // (la antigüedad se calcula en `antiguedadTexto`, que redacta el caso de
   //  menos de un año en vez de mostrar "0 año(s)")
 
@@ -1727,6 +1978,9 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
             {puede("personal.crear") && (
               <button className="btn" onClick={() => setEditando(true)}><UserCog size={15} /> Editar ficha</button>
             )}
+            <button className="btn" onClick={() => descargarFichaPdf(id).catch((e) => aviso(e.message))}>
+              <FileText size={15} /> Ficha PDF
+            </button>
             {puede("doc.descargar") && (
               <button className="btn" disabled={zip} onClick={bajarExpediente}>
                 <FolderDown size={15} /> {zip ? "Preparando…" : "Expediente ZIP"}
@@ -1749,7 +2003,7 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
         }} />
 
       <div className="tabs">
-        {[["documentos", `Documentos (${r.total})`], ["datos", "Ficha personal"], ["historial", "Historial"]].map(([k, l]) => (
+        {[["documentos", `Documentos (${r.total})`], ["mensuales", `Mensuales${mensualesPendientes ? ` (${mensualesPendientes} pendientes)` : ""}`], ["datos", "Ficha personal"], ["historial", "Historial"]].map(([k, l]) => (
           <button key={k} className={`tab ${tab === k ? "on" : ""}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -1852,6 +2106,8 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
         </>
       )}
 
+      {tab === "mensuales" && <MensualesTrabajador trabajadorId={id} verDoc={verDoc} cargar={pedirArchivoPara} />}
+
       {tab === "datos" && (
         <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))" }}>
           <div className="card">
@@ -1920,9 +2176,9 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
 
       {pendientes.length > 0 && (
         <SubirDocumentos
-          trabajador={t} archivos={pendientes} aviso={aviso} tipoInicial={tipoObjetivo}
-          cerrar={() => { setPendientes([]); setTipoObjetivo(null); }}
-          terminado={async () => { setPendientes([]); setTipoObjetivo(null); await recargar(); }}
+          trabajador={t} archivos={pendientes} aviso={aviso} tipoInicial={tipoObjetivo} periodoInicial={periodoObjetivo}
+          cerrar={() => { setPendientes([]); setTipoObjetivo(null); setPeriodoObjetivo(null); }}
+          terminado={async () => { setPendientes([]); setTipoObjetivo(null); setPeriodoObjetivo(null); await recargar(); }}
         />
       )}
 
@@ -1965,6 +2221,8 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
 
 function Instalaciones({ ir, aviso, recargar }) {
   const [editando, setEditando] = useState(null); // objeto = editar, true = nueva
+  const [nuevoCliente, setNuevoCliente] = useState(false);
+  const [cat, setCat] = useGuardado("instalaciones:cliente", null); // cliente abierto (segundo nivel)
   const data = INSTALACIONES.map((i) => {
     const gente = TRABAJADORES.filter((t) => t.instalacionId === i.id && t.estado !== "Finiquitado");
     const ids = gente.map((g) => g.id);
@@ -1972,22 +2230,58 @@ function Instalaciones({ ir, aviso, recargar }) {
     const malos = docs.filter((d) => ["vencido", "hoy"].includes(estadoDoc(d))).length;
     return { ...i, dotacion: gente.length, docs: docs.length, malos, pct: docs.length ? Math.round(((docs.length - malos) / docs.length) * 100) : 100 };
   });
+  // La oficina va siempre primero y sola (sin cliente); luego un grupo por cliente en orden alfabético, "Sin cliente" al final.
+  const porNombre = (a, b) => a.nombre.localeCompare(b.nombre, "es");
+  const grupos = [];
+  const oficinas = data.filter((i) => i.administrativa).sort(porNombre);
+  if (oficinas.length) grupos.push({ titulo: null, items: oficinas });
+  const clientes = new Map(CLIENTES.map((c) => [c, []]));
+  for (const i of data.filter((x) => !x.administrativa)) {
+    const c = i.cliente && i.cliente !== "-" ? i.cliente : "";
+    clientes.set(c, [...(clientes.get(c) ?? []), i]);
+  }
+  [...clientes.keys()].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, "es")))
+    .forEach((c) => grupos.push({ titulo: c || "Sin cliente", items: clientes.get(c).sort(porNombre) }));
+  const abierto = grupos.find((g) => g.titulo && g.titulo === cat);
+  const visibles = abierto ? [abierto] : grupos.filter((g) => !g.titulo);
   return (
     <>
       <PageHead eyebrow="Organización" title={<>Instalaciones <span className="mark">bajo servicio</span></>}
         sub="Dotación asignada y cumplimiento documental de cada punto de servicio.">
         {puede("adm.config") && (
-          <button className="btn btn--red" onClick={() => setEditando(true)}><Plus size={15} /> Nueva instalación</button>
+          abierto
+            ? <button className="btn btn--red" onClick={() => setEditando(true)}><Plus size={15} /> Nueva instalación</button>
+            : <button className="btn btn--red" onClick={() => setNuevoCliente(true)}><Plus size={15} /> Nuevo cliente</button>
         )}
       </PageHead>
 
+      {nuevoCliente && (
+        <FormCliente cerrar={() => setNuevoCliente(false)}
+          terminado={async () => { setNuevoCliente(false); await recargar(); aviso("Cliente creado"); }} />
+      )}
       {editando && (
         <FormInstalacion instalacion={editando === true ? null : editando}
+          clienteFijo={editando === true && abierto ? abierto.titulo : undefined}
           cerrar={() => setEditando(null)}
           terminado={async () => { setEditando(null); await recargar(); aviso("Instalación guardada"); }} />
       )}
+      {abierto && (
+        <button className="btn btn--sm btn--quiet" style={{ marginBottom: 12 }} onClick={() => setCat(null)}>
+          <ChevronRight size={14} style={{ transform: "rotate(180deg)" }} /> Todos los clientes
+        </button>
+      )}
+      {visibles.map((g) => (
+      <section key={g.titulo ?? "_oficina"} style={{ marginBottom: 26 }}>
+        {g.titulo && (
+          <div style={{ display: "flex", alignItems: "baseline", gap: 10, margin: "0 0 12px" }}>
+            <h2 style={{ margin: 0 }}>{g.titulo}</h2>
+            <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
+              {g.items.length} {g.items.length === 1 ? "instalación" : "instalaciones"} · {g.items.reduce((s, i) => s + i.dotacion, 0)} en dotación
+            </span>
+          </div>
+        )}
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(320px,1fr))" }}>
-        {data.map((i) => (
+        {g.items.map((i) => (
           <div key={i.id} className="card" style={{
             padding: 18,
             ...(i.administrativa ? { boxShadow: "inset 0 0 0 1.5px var(--red)", background: "var(--red-tint)" } : {}),
@@ -2023,13 +2317,45 @@ function Instalaciones({ ir, aviso, recargar }) {
                   onClick={() => setEditando(i)}>Editar</button>
               )}
               <button className="btn btn--sm btn--quiet" style={{ marginLeft: puede("adm.config") ? 0 : "auto" }}
-                onClick={() => ir("personal")}>
+                onClick={() => { personalDe.inst = i.id; ir("personal"); }}>
                 Ver dotación <ChevronRight size={14} />
               </button>
             </div>
           </div>
         ))}
       </div>
+      </section>
+      ))}
+      {!abierto && (
+        <>
+          <h2 style={{ margin: "4px 0 12px" }}>Clientes</h2>
+          <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(320px,1fr))" }}>
+            {grupos.filter((g) => g.titulo).map((g) => {
+              const malos = g.items.reduce((s, i) => s + i.malos, 0);
+              return (
+                <div key={g.titulo} className="card" style={{ padding: 18, cursor: "pointer" }} {...clicable(() => setCat(g.titulo))}>
+                  <div style={{ display: "flex", gap: 11, alignItems: "center" }}>
+                    <div style={{ width: 36, height: 36, borderRadius: 10, background: "var(--ink)", color: "#fff", display: "grid", placeItems: "center" }}>
+                      <Building2 size={17} />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <h2>{g.titulo}</h2>
+                      <div className="sub">{g.items.length} {g.items.length === 1 ? "instalación" : "instalaciones"}</div>
+                    </div>
+                    <ChevronRight size={16} />
+                  </div>
+                  <div style={{ display: "flex", gap: 18, marginTop: 16 }}>
+                    <div><div className="mono" style={{ fontSize: 21, fontWeight: 600 }}>{g.items.reduce((s, i) => s + i.dotacion, 0)}</div>
+                      <div style={{ fontSize: 11, color: "var(--faint)" }}>en dotación</div></div>
+                    <div><div className="mono" style={{ fontSize: 21, fontWeight: 600, color: malos ? "var(--red)" : "inherit" }}>{malos}</div>
+                      <div style={{ fontSize: 11, color: "var(--faint)" }}>vencidos</div></div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
     </>
   );
 }
@@ -2420,7 +2746,7 @@ function Config({ aviso, recargar }) {
       <PageHead eyebrow="Configuración" title={<>Ajustes de la <span className="mark">plataforma</span></>}
         sub={`${CONFIG.empresa?.nombre ?? "ENGUARDIA SPA"} · ${resumen.instalaciones ?? 0} instalaciones · ${resumen.trabajadores ?? 0} trabajadores en dotación`} />
       <div className="tabs">
-        {[["documentos", "Tipos de documento"], ["marca", "Identidad"], ["seguridad", "Seguridad"], ["almacenamiento", "Almacenamiento"]].map(([k, l]) => (
+        {[["documentos", "Tipos de documento"], ["marca", "Identidad"], ["seguridad", "Seguridad"], ["almacenamiento", "Almacenamiento"], ["notificaciones", "Notificaciones"]].map(([k, l]) => (
           <button key={k} className={`tab ${tab === k ? "on" : ""}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -2473,7 +2799,7 @@ function Config({ aviso, recargar }) {
             <div className="card-h"><h2>Paleta corporativa</h2></div>
             <div className="card-b">
               <div style={{ display: "flex", gap: 12 }}>
-                {[["#D8232A", "Rojo ENGUARDIA", "Acción y riesgo"], ["#0B0B0C", "Negro", "Estructura"], ["#FFFFFF", "Blanco", "Lienzo"]].map(([hex, n, u]) => (
+                {[["#D1142B", "Rojo Nexus", "Acento y alerta"], ["#050506", "Negro", "Estructura"], ["#FFFFFF", "Blanco", "Lienzo"]].map(([hex, n, u]) => (
                   <div key={hex} style={{ flex: 1 }}>
                     <div style={{ height: 64, borderRadius: 10, background: hex, border: "1px solid var(--line)" }} />
                     <div style={{ fontWeight: 550, fontSize: 13, marginTop: 8 }}>{n}</div>
@@ -2527,6 +2853,7 @@ function Config({ aviso, recargar }) {
       )}
 
       {tab === "almacenamiento" && <AlmacenamientoConfig aviso={aviso} />}
+      {tab === "notificaciones" && <NotificacionesConfig aviso={aviso} />}
 
       {tab === "seguridad" && (
         <div className="card">
@@ -2686,7 +3013,7 @@ function Buscador({ cerrar, ir, verFicha, verDoc }) {
         </div>
         <div className="cmd-foot">
           <span>↑↓ navegar</span><span>↵ abrir</span><span>esc cerrar</span>
-          <span style={{ marginLeft: "auto" }}>Búsqueda unificada de ENGUARDIA</span>
+          <span style={{ marginLeft: "auto" }}>Búsqueda unificada de Nexus Core</span>
         </div>
       </div>
     </div>
@@ -2701,16 +3028,17 @@ function Buscador({ cerrar, ir, verFicha, verDoc }) {
    datos que llegan de la API después de montar la aplicación. */
 const construirNav = (vencidos, trabajadores) => [
   { grupo: "Operación", items: [
+    { id: "envios", label: "Cargar información", icon: Upload, permiso: "envio.usar" },
     { id: "panel", label: "Panel", icon: LayoutDashboard },
     { id: "alertas", label: "Alertas", icon: Bell, count: vencidos },
     { id: "control", label: "Control documental", icon: FolderOpen },
-    { id: "pronexo", label: "Pronexo", icon: CloudUpload, permiso: "pronexo.ver" },
   ]},
   { grupo: "Personal", items: [
     { id: "personal", label: "Trabajadores", icon: Users, count: trabajadores, mute: true },
     { id: "contratos", label: "Contratos", icon: FileText },
     { id: "anexos", label: "Anexos", icon: Paperclip },
     { id: "finiquitos", label: "Finiquitos", icon: FileX2 },
+    { id: "mensuales", label: "Documentos mensuales", icon: CalendarDays },
     { id: "liquidaciones", label: "Liquidaciones", icon: FileCheck2, permiso: "liq.ver" },
     { id: "certificados", label: "Certificados", icon: BadgeCheck },
   ]},
@@ -2737,12 +3065,12 @@ const construirNav = (vencidos, trabajadores) => [
   .filter((g) => g.items.length);
 
 const TITULOS = {
-  panel: "Panel", alertas: "Alertas", control: "Control documental", personal: "Personal",
-  contratos: "Contratos", anexos: "Anexos", finiquitos: "Finiquitos", liquidaciones: "Liquidaciones",
+  envios: "Cargar información", panel: "Panel", alertas: "Alertas", control: "Control documental", personal: "Personal",
+  contratos: "Contratos", anexos: "Anexos", finiquitos: "Finiquitos", liquidaciones: "Liquidaciones", mensuales: "Documentos mensuales",
   certificados: "Certificados", instalaciones: "Instalaciones", cargos: "Cargos",
   usuarios: "Usuarios", roles: "Roles y permisos", bitacora: "Bitácora", config: "Configuración",
   sgi: "Sistema de gestión", auditorias: "Auditorías",
-  generador: "Generador", reportes: "Reportes", pronexo: "Pronexo",
+  generador: "Generador", reportes: "Reportes",
 };
 
 /**
@@ -2777,11 +3105,10 @@ function Acceso({ entrar, tema, alternarTema }) {
         </button>
       )}
       <div style={{ width: "min(400px,100%)" }}>
-        <div className="logo" style={{ fontSize: 30, justifyContent: "center", marginBottom: 8, color: "#fff" }}>
-          <span>EN</span><span>GUARDIA</span>
-        </div>
+        <img className="brand-img" src="/marca/nexus-core-vertical.webp" alt="Nexus Core · Gestión Documental"
+          style={{ width: 230, margin: "0 auto 18px" }} />
         <div className="eyebrow" style={{ textAlign: "center", marginBottom: 26, color: "rgba(255,255,255,.4)" }}>
-          Gestión de personal y control documental
+          Acceso a la plataforma
         </div>
 
         <div className="card" style={{ padding: 24 }}>
@@ -2790,7 +3117,7 @@ function Acceso({ entrar, tema, alternarTema }) {
             <input className="input" type="email" autoFocus value={email}
               onChange={(e) => setEmail(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && enviar()}
-              placeholder="nombre@ejemplo.cl" />
+              placeholder="nombre@empresa.cl" />
           </div>
           <div className="field" style={{ marginBottom: 18 }}>
             <label>Contraseña</label>
@@ -2811,7 +3138,7 @@ function Acceso({ entrar, tema, alternarTema }) {
         </div>
 
         <div style={{ textAlign: "center", marginTop: 18, fontSize: 12, color: "rgba(255,255,255,.35)" }}>
-          ENGUARDIA SPA · uso exclusivo del personal autorizado
+          Nexus Core · Gestión Documental · uso exclusivo del personal autorizado
         </div>
       </div>
     </div>
@@ -2819,8 +3146,12 @@ function Acceso({ entrar, tema, alternarTema }) {
 }
 
 export default function App() {
-  const [vista, setVista] = useState("panel");
-  const [ficha, setFicha] = useState(null);
+  // El sector y la ficha abiertos viven en la URL (#/sgi, #/personal/<id>): al recargar con F5 se vuelve al mismo lugar y no al panel.
+  const [vista, setVista] = useState(() => {
+    const v = location.hash.match(/^#\/([a-z]+)/)?.[1];
+    return v && v in TITULOS ? v : "panel";
+  });
+  const [ficha, setFicha] = useState(() => (location.hash.match(/^#\/personal\/([\w-]+)/)?.[1]) ?? null);
   const [doc, setDoc] = useState(null);
   const [buscador, setBuscador] = useState(false);
   const [nuevoTrabajador, setNuevoTrabajador] = useState(false);
@@ -2832,6 +3163,12 @@ export default function App() {
   const [version, setVersion] = useState(0); // fuerza el repintado tras recargar
   const [tema, setTema] = useState(leerTemaGuardado);
   const contentRef = useRef(null);
+  const [cliente, setCliente] = useState(null); // { nombre, tieneLogo } para la marca bajo Nexus
+
+  // Se relee tras cada recarga de datos: así un logo recién subido aparece sin refrescar la página.
+  useEffect(() => {
+    if (estadoCarga === "listo") api.cliente().then(setCliente).catch(() => {});
+  }, [estadoCarga, version]);
 
   const alternarTema = useCallback(() => {
     setTema((t) => {
@@ -2841,6 +3178,11 @@ export default function App() {
     });
   }, []);
 
+  useEffect(() => {
+    const h = ficha ? `#/personal/${ficha}` : `#/${vista}`;
+    if (location.hash !== h) history.replaceState(null, "", h);
+  }, [vista, ficha]);
+
   const aviso = useCallback((t) => {
     setToast(t);
     setTimeout(() => setToast((x) => (x === t ? null : x)), 2600);
@@ -2848,11 +3190,14 @@ export default function App() {
 
   /** Trae de nuevo todo el estado del servidor y repinta. */
   const recargar = useCallback(async () => {
+    const y = contentRef.current?.scrollTop ?? 0;
     await cargarTodo();
     // `cargarTodo` puede haber refrescado el usuario (permisos incluidos): se
     // sincroniza el estado de React para que el pie y el menú no diverjan.
     setUsuario(sesion.usuario);
     setVersion((v) => v + 1);
+    // El cambio de `version` rehace la vista (ver `key` abajo): se devuelve el scroll donde estaba.
+    requestAnimationFrame(() => requestAnimationFrame(() => contentRef.current?.scrollTo(0, y)));
   }, []);
 
   const entrar = useCallback(async (email, password) => {
@@ -2917,7 +3262,8 @@ export default function App() {
   // puntual (p.ej. "vencido"), se lo pasamos como estado inicial del filtro.
   // Se limpia en toda navegación que no lo pida explícitamente, para que un
   // clic en el menú lateral no arrastre el filtro de la última alerta.
-  const [filtroEstado, setFiltroEstado] = useState(null);
+  // Un enlace como #/control?estado=por_vencer (el de los correos de aviso) abre ya filtrado.
+  const [filtroEstado, setFiltroEstado] = useState(() => location.hash.match(/^#\/control\?estado=([a-z_]+)/)?.[1] ?? null);
   const ir = useCallback((v, extra) => {
     setVista(v); setFiltroEstado(extra?.estado ?? null); setFicha(null); setMenu(false);
     contentRef.current?.scrollTo(0, 0);
@@ -2953,9 +3299,9 @@ export default function App() {
       <style>{CSS}</style>
       <div className="eg" data-theme={tema === "oscuro" ? "dark" : undefined} style={{ height: "100vh", display: "grid", placeItems: "center" }}>
         <div style={{ textAlign: "center" }}>
-          <div className="logo" style={{ fontSize: 26, justifyContent: "center", marginBottom: 14 }}>
-            <span>EN</span><span>GUARDIA</span>
-          </div>
+          <span className="brand-chip" style={{ width: 220, margin: "0 auto 18px" }}>
+            <img className="brand-img" style={{ mixBlendMode: "normal" }} src="/marca/nexus-core-horizontal.webp" alt="Nexus Core" />
+          </span>
           {estadoCarga === "error" ? (
             <>
               <div style={{ color: "var(--red)", fontWeight: 600, marginBottom: 6 }}>No se pudo conectar con el servidor</div>
@@ -2976,7 +3322,7 @@ export default function App() {
   const vistas = {
     panel: <Panel ir={ir} verDoc={verDoc} verFicha={verFicha} aviso={aviso}
       nuevoTrabajador={() => setNuevoTrabajador(true)} />,
-    alertas: <Alertas verDoc={verDoc} verFicha={verFicha} aviso={aviso} recargar={recargar} />,
+    alertas: <Alertas verDoc={verDoc} verFicha={verFicha} aviso={aviso} recargar={recargar} ir={ir} />,
     control: <Documentos eyebrow="Control documental" titulo={<>Archivo <span className="mark">completo</span></>}
       sub="Todos los documentos de la dotación, con estado calculado en tiempo real."
       estadoInicial={filtroEstado ?? "todos"} {...docsProps} />,
@@ -2986,7 +3332,9 @@ export default function App() {
       sub="Anexos de vinculación, traslados y modificaciones de jornada, cargo o instalación." tipos={["anexo", "anexo_vinculacion", "anexo_traslado"]} {...docsProps} />,
     finiquitos: <Documentos eyebrow="Contractual" titulo={<>Finiquitos</>}
       sub="Término de relación laboral y documentación asociada (dictamen 1315)." tipos={["finiquito", "dictamen_1315"]} {...docsProps} />,
+    mensuales: <Mensuales verFicha={verFicha} />,
     liquidaciones: <Liquidaciones aviso={aviso} />,
+    envios: <Envios aviso={aviso} />,
     certificados: <Documentos eyebrow="Acreditación" titulo={<>Certificados y <span className="mark">credenciales</span></>}
       sub="OS-10, exámenes ocupacionales, reentrenamiento, antecedentes, salud, licencia de conducir y manipulación de alimentos."
       tipos={["os10", "examenes", "reentrena", "antecedentes", "salud", "psico", "mutual", "licencia_conducir", "manip_alimentos"]} {...docsProps} />,
@@ -3001,7 +3349,6 @@ export default function App() {
     auditorias: <Auditorias aviso={aviso} />,
     generador: <Generador aviso={aviso} />,
     reportes: <Reportes aviso={aviso} />,
-    pronexo: <Pronexo aviso={aviso} />,
   };
 
   return (
@@ -3011,10 +3358,24 @@ export default function App() {
         {menu && <div className="scrim" style={{ zIndex: 55 }} onClick={() => setMenu(false)} />}
         <aside className={`sidebar ${menu ? "open" : ""}`}>
           <div className="brand">
-            <div>
-              <div className="logo"><span>EN</span><span>GUARDIA</span></div>
-              <small>Gestión de personal</small>
-            </div>
+            <img className="brand-img" src="/marca/nexus-core-horizontal.webp" alt="Nexus Core · Gestión Documental"
+              style={{ width: "122%", margin: "-6px -11% -2px", maxWidth: "none", position: "relative" }} />
+            {cliente && (
+              // Marca del cliente bajo la de Nexus: separador fino y ficha negra (el logo de ENGUARDIA viene sobre negro).
+              <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,.12)", textAlign: "center" }}>
+                <div style={{ fontSize: 9.5, letterSpacing: ".14em", textTransform: "uppercase", color: "rgba(255,255,255,.4)", marginBottom: 6 }}>
+                  Cliente
+                </div>
+                {cliente.tieneLogo ? (
+                  <span style={{ display: "inline-block", background: "#000", borderRadius: 10, padding: "8px 16px", border: "1px solid rgba(255,255,255,.1)" }}>
+                    <img src={`/api/v1/configuracion/logo?v=${version}`} alt={cliente.nombre}
+                      style={{ display: "block", maxHeight: 30, maxWidth: 150 }} />
+                  </span>
+                ) : (
+                  <div style={{ fontSize: 12.5, fontWeight: 600, color: "rgba(255,255,255,.85)", letterSpacing: ".03em" }}>{cliente.nombre}</div>
+                )}
+              </div>
+            )}
           </div>
           <nav className="nav">
             {NAV.map((g) => (
@@ -3075,7 +3436,7 @@ export default function App() {
             <div className="content-in" key={`${ficha ? `f${ficha}` : vista}-${version}`}>
               {ficha
                 ? <Ficha id={ficha} volver={() => setFicha(null)} verDoc={verDoc} aviso={aviso} recargar={recargar} />
-                : vistas[vista]}
+                : (vistas[vista] ?? vistas.panel)}
             </div>
           </main>
         </div>

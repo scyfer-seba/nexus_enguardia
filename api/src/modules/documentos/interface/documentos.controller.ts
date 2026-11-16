@@ -9,7 +9,17 @@ import { ObtenerDescargaUseCase } from '../application/obtener-descarga.use-case
 import { ExportarDocumentosUseCase } from '../application/exportar-documentos.use-case';
 import { AccionesDocumentoUseCase } from '../application/acciones-documento.use-case';
 import { ExportarZipUseCase } from '../application/exportar-zip.use-case';
+import { VerificarCargaUseCase } from '../application/verificar-carga.use-case';
+import { z } from 'zod';
 import { ZodPipe } from './zod.pipe';
+
+const verificarCargaSchema = z.object({
+  trabajadorId: z.string().uuid(),
+  tipoDocumentoId: z.string().uuid(),
+  hashes: z.array(z.string().regex(/^[0-9a-f]{32,64}$/i)).max(4).default([]),
+  fechaEmision: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  fechaVencimiento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
 import { enviarInline } from '../../../common/http/enviar-inline';
 
 /**
@@ -30,6 +40,7 @@ export class DocumentosController {
     private readonly exportar: ExportarDocumentosUseCase,
     private readonly acciones: AccionesDocumentoUseCase,
     private readonly zip: ExportarZipUseCase,
+    private readonly verificarCarga: VerificarCargaUseCase,
   ) {}
 
   /** Listado con filtros, orden y paginación por cursor. */
@@ -76,6 +87,13 @@ export class DocumentosController {
   @Requiere(PERMISOS.DOC_DESCARGAR)
   async resumenZip(@Query('trabajadorId') trabajadorId?: string, @Query('instalacionId') instalacionId?: string) {
     return this.zip.resumen({ trabajadorId, instalacionId });
+  }
+
+  /** Controles previos a subir (repetido, vencido, ya vigente): solo avisan, no bloquean. */
+  @Post('verificar')
+  @Requiere(PERMISOS.DOC_SUBIR)
+  verificar(@Body(new ZodPipe(verificarCargaSchema)) dto: any) {
+    return this.verificarCarga.ejecutar(dto);
   }
 
   /** Paso 1 de la carga: crea el registro y devuelve la URL de subida directa. */

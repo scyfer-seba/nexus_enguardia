@@ -5,7 +5,7 @@
  * Correr con: npm test
  */
 import { describe, expect, it } from 'vitest';
-import { DocumentoSgi, TRANSICIONES } from '../src/modules/sistema-gestion/domain/documento-sgi';
+import { DocumentoSgi, TRANSICIONES, nombreDeDescarga } from '../src/modules/sistema-gestion/domain/documento-sgi';
 
 const ELABORADOR = '00000000-0000-4000-8000-00000000000e';
 const APROBADOR = '00000000-0000-4000-8000-00000000000a';
@@ -26,7 +26,7 @@ const nuevo = (over: Partial<Parameters<typeof DocumentoSgi.crear>[0]> = {}) =>
 /** Lleva un documento nuevo hasta APROBADO con un aprobador distinto. */
 const hastaAprobado = () => {
   const d = nuevo();
-  d.transicionar('EN_REVISION', ELABORADOR);
+  d.transicionar('PARA_FIRMA', ELABORADOR);
   d.transicionar('APROBADO', APROBADOR);
   return d;
 };
@@ -48,7 +48,7 @@ describe('Código del documento', () => {
 describe('Segregación de funciones', () => {
   it('quien elabora no puede aprobar', () => {
     const d = nuevo();
-    d.transicionar('EN_REVISION', ELABORADOR);
+    d.transicionar('PARA_FIRMA', ELABORADOR);
     expect(() => d.transicionar('APROBADO', ELABORADOR)).toThrow(/no puede aprobarlo/i);
   });
 
@@ -60,53 +60,43 @@ describe('Segregación de funciones', () => {
   });
 });
 
-describe('Publicación', () => {
-  it('no se puede poner VIGENTE sin aprobación registrada', () => {
-    // Un documento en APROBADO al que se le borra el aprobador (caso defensivo).
-    const d = hastaAprobado();
-    (d as any).aprobadoPorId = null;
-    expect(() => d.transicionar('VIGENTE', APROBADOR)).toThrow(/sin aprobación/i);
-  });
-
-  it('al publicar calcula fechaRevision = publicación + ciclo', () => {
-    const d = hastaAprobado();
-    const hoy = new Date(2025, 0, 15);
-    d.transicionar('VIGENTE', APROBADOR, hoy);
-    expect(d.estado).toBe('VIGENTE');
+describe('Aprobación', () => {
+  it('al aprobar calcula fechaRevision = aprobación + ciclo', () => {
+    const d = nuevo();
+    d.transicionar('PARA_FIRMA', ELABORADOR);
+    d.transicionar('APROBADO', APROBADOR, new Date(2025, 0, 15));
     expect(d.fechaRevision).toEqual(new Date(2026, 0, 15));
   });
 
   it('respeta el ciclo configurado (6 meses)', () => {
     const d = nuevo({ cicloRevisionMeses: 6 });
-    d.transicionar('EN_REVISION', ELABORADOR);
-    d.transicionar('APROBADO', APROBADOR);
-    d.transicionar('VIGENTE', APROBADOR, new Date(2025, 0, 31));
+    d.transicionar('PARA_FIRMA', ELABORADOR);
+    d.transicionar('APROBADO', APROBADOR, new Date(2025, 0, 31));
     // 31-ene + 6 meses = 31-jul (mismo día existe).
     expect(d.fechaRevision).toEqual(new Date(2025, 6, 31));
   });
 });
 
-describe('Transiciones ilegales y terminalidad', () => {
-  it('no se puede saltar de BORRADOR a VIGENTE', () => {
-    expect(() => nuevo().transicionar('VIGENTE', APROBADOR)).toThrow(/No se puede pasar/i);
+describe('Transiciones', () => {
+  it('no se puede saltar de EN_PROCESO a APROBADO', () => {
+    expect(() => nuevo().transicionar('APROBADO', APROBADOR)).toThrow(/No se puede pasar/i);
   });
 
-  it('OBSOLETO es terminal: ninguna transición sale de ahí', () => {
-    const d = hastaAprobado();
-    d.transicionar('VIGENTE', APROBADOR);
-    d.transicionar('OBSOLETO', APROBADOR);
-    expect(TRANSICIONES.OBSOLETO).toEqual([]);
-    for (const destino of ['EN_REVISION', 'VIGENTE', 'BORRADOR', 'APROBADO'] as const) {
-      expect(() => d.transicionar(destino, APROBADOR)).toThrow(/terminal/i);
-    }
+  it('PARA_FIRMA puede devolverse a EN_PROCESO', () => {
+    const d = nuevo();
+    d.transicionar('PARA_FIRMA', ELABORADOR);
+    d.transicionar('EN_PROCESO', ELABORADOR);
+    expect(d.estado).toBe('EN_PROCESO');
   });
 
-  it('un documento vencido de revisión se degrada a NO_CONFORME', () => {
+  it('reabrir un APROBADO borra la aprobación y la fecha de revisión', () => {
     const d = hastaAprobado();
-    d.transicionar('VIGENTE', APROBADOR, new Date(2024, 0, 1));
-    // fechaRevision quedó en 2025-01-01; hoy es posterior.
-    expect(d.marcarNoConformePorVencimiento(new Date(2025, 5, 1))).toBe(true);
-    expect(d.estado).toBe('NO_CONFORME');
+    d.transicionar('EN_PROCESO', APROBADOR);
+    expect(d.estado).toBe('EN_PROCESO');
+    expect(d.aprobadoPorId).toBeNull();
+    expect(d.fechaAprobacion).toBeNull();
+    expect(d.fechaRevision).toBeNull();
+    expect(TRANSICIONES.APROBADO).toEqual(['EN_PROCESO']);
   });
 });
 
@@ -114,5 +104,22 @@ describe('Versionado', () => {
   it('reactivar es una versión nueva, no revertir el estado', () => {
     expect(DocumentoSgi.siguienteVersion('1.0', 'menor')).toBe('1.1');
     expect(DocumentoSgi.siguienteVersion('1.3', 'mayor')).toBe('2.0');
+  });
+});
+
+describe('Nombre de descarga', () => {
+  it('usa el código y el título de la plataforma, sin repetir el nombre original del archivo', () => {
+    expect(nombreDeDescarga('PR-GOS-001', 'PROCEDIMIENTO CONTROL DE INFORMACION DOCUMENTADA', '1- PR-GOS-001-PROCEDIMIENTO CONTROL DOCUMENTAL.docx'))
+      .toBe('PR-GOS-001 - PROCEDIMIENTO CONTROL DE INFORMACION DOCUMENTADA.docx');
+  });
+  it('si el título ya empieza con el código, queda una sola vez; sin título, solo el código', () => {
+    expect(nombreDeDescarga('MT-GOS-010', 'MT-GOS-010 - Descriptor de cargo', 'x.xlsx')).toBe('MT-GOS-010 - Descriptor de cargo.xlsx');
+    expect(nombreDeDescarga('MT-GOS-010', '', 'x.xlsx')).toBe('MT-GOS-010.xlsx');
+  });
+  it('quita caracteres que Windows no admite y acota el largo', () => {
+    const n = nombreDeDescarga('PR-GOS-001', 'A/B: "C" ' + 'x'.repeat(300), 'a.pdf');
+    expect(n).not.toMatch(/[\/:*?"<>|]/);
+    expect(n.length).toBeLessThanOrEqual(124);
+    expect(n.endsWith('.pdf')).toBe(true);
   });
 });

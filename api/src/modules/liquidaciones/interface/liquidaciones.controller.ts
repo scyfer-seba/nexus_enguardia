@@ -1,6 +1,6 @@
 import {
   BadRequestException, Body, ConflictException, Controller, Delete, Get, Inject, Logger, NotFoundException, Param,
-  ParseUUIDPipe, Patch, Post, Query, Res, UseGuards,
+  ParseUUIDPipe, Patch, Post, Put, Query, Res, UseGuards,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -187,6 +187,58 @@ export class LiquidacionesController {
     });
   }
 
+  /** Reemplaza el contenido de un archivo (misma casilla, otro archivo). */
+  @Put(':id/archivos/:archivoId')
+  @Requiere(PERMISOS.LIQ_CREAR)
+  async reemplazarArchivo(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('archivoId', ParseUUIDPipe) archivoId: string,
+    @Body(new ZodPipe(subirArchivoLiquidacionSchema)) dto: any,
+  ) {
+    return this.prisma.enTenant(async (tx) => {
+      const archivo = await tx.archivoLiquidacion.findFirst({ where: { id: archivoId, loteId: id } });
+      if (!archivo) throw new NotFoundException({ code: 'archivo_inexistente', detail: 'Ese archivo no existe.' });
+      const contenido = Buffer.from(dto.base64, 'base64');
+      await this.almacen.guardar(archivo.objectKey, contenido, dto.mime);
+      await tx.archivoLiquidacion.update({
+        where: { id: archivoId },
+        data: { nombreArchivo: dto.nombre, mimeArchivo: dto.mime, pesoBytes: contenido.length },
+      });
+      return { id: archivoId, nombreArchivo: dto.nombre, pesoBytes: contenido.length };
+    });
+  }
+
+  @Patch(':id/archivos/:archivoId')
+  @Requiere(PERMISOS.LIQ_CREAR)
+  async renombrarArchivo(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('archivoId', ParseUUIDPipe) archivoId: string,
+    @Body(new ZodPipe(subirArchivoLiquidacionSchema.pick({ nombre: true }))) dto: any,
+  ) {
+    return this.prisma.enTenant(async (tx) => {
+      const r = await tx.archivoLiquidacion.updateMany({ where: { id: archivoId, loteId: id }, data: { nombreArchivo: dto.nombre } });
+      if (!r.count) throw new NotFoundException({ code: 'archivo_inexistente', detail: 'Ese archivo no existe.' });
+      return { id: archivoId, nombre: dto.nombre };
+    });
+  }
+
+  /** Pasa archivos de este lote a otro (el contenido no se mueve, solo la pertenencia). */
+  @Post(':id/archivos/mover')
+  @Requiere(PERMISOS.LIQ_CREAR)
+  async moverArchivos(@Param('id', ParseUUIDPipe) id: string, @Body() body: { ids?: string[]; destinoId?: string }) {
+    const { ids, destinoId } = body ?? {};
+    if (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some((x) => !UUID.test(x)) || !destinoId || !UUID.test(destinoId) || destinoId === id) {
+      throw new BadRequestException({ code: 'datos_invalidos', detail: 'Indica los archivos y otro lote de destino.' });
+    }
+    return this.prisma.enTenant(async (tx) => {
+      if (!(await tx.loteLiquidacion.findFirst({ where: { id: destinoId, deletedAt: null }, select: { id: true } }))) {
+        throw new NotFoundException({ code: 'lote_inexistente', detail: 'El lote de destino no existe.' });
+      }
+      const r = await tx.archivoLiquidacion.updateMany({ where: { loteId: id, id: { in: ids } }, data: { loteId: destinoId } });
+      return { movidos: r.count };
+    });
+  }
+
   @Get(':id/archivos/:archivoId')
   @Requiere(PERMISOS.LIQ_VER)
   async descargarArchivo(@Param('id', ParseUUIDPipe) id: string, @Param('archivoId', ParseUUIDPipe) archivoId: string) {
@@ -203,6 +255,25 @@ export class LiquidacionesController {
     const archivo = await this.prisma.enTenant((tx) => tx.archivoLiquidacion.findFirst({ where: { id: archivoId, loteId: id } }));
     if (!archivo) throw new NotFoundException({ code: 'archivo_inexistente', detail: 'Ese archivo no existe.' });
     enviarInline(res, await this.almacen.leer(archivo.objectKey), archivo.mimeArchivo, archivo.nombreArchivo);
+  }
+
+  /** Borrado múltiple dentro de un lote: `ids` (selección) o `todos: true` (vaciar el lote). */
+  @Post(':id/archivos/eliminar')
+  @Requiere(PERMISOS.LIQ_ELIMINAR)
+  async eliminarVarios(@Param('id', ParseUUIDPipe) id: string, @Body() body: { ids?: string[]; todos?: boolean }) {
+    const ids = body?.todos ? undefined : body?.ids;
+    if (!body?.todos && (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some((x) => !UUID.test(x)))) {
+      throw new BadRequestException({ code: 'ids_invalidos', detail: 'Indica entre 1 y 500 archivos, o todos el lote.' });
+    }
+    return this.prisma.enTenant(async (tx) => {
+      const archivos = await tx.archivoLiquidacion.findMany({
+        where: { loteId: id, ...(ids ? { id: { in: ids } } : {}) },
+        select: { id: true, objectKey: true },
+      });
+      await tx.archivoLiquidacion.deleteMany({ where: { id: { in: archivos.map((a) => a.id) } } });
+      for (const a of archivos) await this.almacen.eliminar(a.objectKey).catch(() => {});
+      return { eliminados: archivos.length };
+    });
   }
 
   @Delete(':id/archivos/:archivoId')

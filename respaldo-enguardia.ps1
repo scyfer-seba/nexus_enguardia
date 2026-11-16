@@ -31,7 +31,7 @@ try {
   docker exec eg-postgres rm -f /tmp/respaldo.dump
 
   # 2. Archivos del bucket, como archivos normales (no el formato interno de MinIO).
-  docker exec eg-minio sh -c 'rm -rf /tmp/respaldo && mc alias set yo http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc mirror --quiet yo/enguardia-documentos /tmp/respaldo >/dev/null'
+  docker exec eg-minio sh -c 'rm -rf /tmp/respaldo && mc alias set yo http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc mirror --quiet --exclude "envios/*" yo/enguardia-documentos /tmp/respaldo >/dev/null'
   if ($LASTEXITCODE) { throw 'mc mirror fallo' }
   if (Test-Path "$hoy\archivos") { Remove-Item "$hoy\archivos" -Recurse -Force }
   docker cp eg-minio:/tmp/respaldo "$hoy\archivos"
