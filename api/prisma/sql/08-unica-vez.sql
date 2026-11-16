@@ -1,6 +1,7 @@
 -- Plan de emergencia PF y entrega de RIOHS se revisan UNA vez: permanentes.
+-- vigenciaMeses en NULL: si no, la carga calcula sola un vencimiento a 12 meses.
 -- Idempotente. Aplicar con:  npm run db:sql:unica-vez
-UPDATE tipos_documento SET "requiereVencimiento" = false, "vencimientoOpcional" = false, "diasAlerta" = '{}'
+UPDATE tipos_documento SET "requiereVencimiento" = false, "vencimientoOpcional" = false, "diasAlerta" = '{}', "vigenciaMeses" = NULL
  WHERE clave IN ('emergencia', 'riohs');
 UPDATE alertas a SET estado = 'DESCARTADA'
   FROM documentos d JOIN tipos_documento td ON td.id = d."tipoDocumentoId"

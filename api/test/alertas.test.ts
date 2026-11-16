@@ -10,7 +10,7 @@ const HOY = new Date('2026-11-10T15:00:00Z'); // 12:00 en Chile
 const dia = (n: number) => new Date(Date.UTC(2026, 10, 10 + n));
 
 const doc = (id: string, venceEn: number | null, over: any = {}) => ({
-  id, deletedAt: null, fechaVencimiento: venceEn === null ? null : dia(venceEn),
+  id, trabajadorId: 'w1', deletedAt: null, fechaVencimiento: venceEn === null ? null : dia(venceEn),
   tipo: { nombre: 'Examen preocupacional', critico: true },
   responsable: null,
   trabajador: { nombres: 'María', apellidos: 'Araya', cargo: { nombre: 'Guardia' }, instalacion: null },
@@ -18,13 +18,15 @@ const doc = (id: string, venceEn: number | null, over: any = {}) => ({
 });
 const alerta = (id: string, d: any, diasAntes: number) => ({ id, documentoId: d.id, diasAntes, estado: 'PENDIENTE', documento: d });
 
-function montar(config: any, filas: any[], fallaPara?: string) {
+function montar(config: any, filas: any[], fallaPara?: string, noVigentes: string[] = []) {
   const enviados: AvisoDocumento[] = [];
   const cambios: { ids?: string[]; documentoId?: string; estado: string }[] = [];
   const prisma: any = {
     tenant: { findUnique: async () => ({ config }) },
     enTenant: async (fn: any) =>
       fn({
+        // Trabajadores sin vínculo vigente (desvinculados, término pasado, contrato vencido).
+        $queryRaw: async () => noVigentes.map((id) => ({ id })),
         alerta: {
           findMany: async () => filas,
           updateMany: async ({ where, data }: any) => { cambios.push({ ids: where.id?.in, documentoId: where.documentoId, estado: data.estado }); },
@@ -91,5 +93,13 @@ describe('EvaluarVencimientosUseCase', () => {
     const { caso, enviados } = montar(ACTIVO, [alerta('a1', d, 7)]);
     await caso.ejecutar('t', HOY);
     expect(enviados[0].para).toEqual(['rrhh@empresa.cl']);
+  });
+
+  it('trabajador desvinculado: no se le avisa y sus alertas se descartan', async () => {
+    const d = doc('d1', 20);
+    const { caso, enviados, cambios } = montar(ACTIVO, [alerta('a30', d, 30)], undefined, ['w1']);
+    expect(await caso.ejecutar('t', HOY)).toMatchObject({ enviados: 0, descartados: 1 });
+    expect(enviados).toHaveLength(0);
+    expect(cambios[0]).toMatchObject({ documentoId: 'd1', estado: 'DESCARTADA' });
   });
 });

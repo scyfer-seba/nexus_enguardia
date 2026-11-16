@@ -28,6 +28,11 @@ export class ErroresFilter implements ExceptionFilter {
       return res.status(422).json({ code: error.code, detail: error.message });
     }
 
+    // Texto con byte nulo (p. ej. «?q=%00»): PostgreSQL lo rechaza (22021). Es entrada inválida, no un fallo nuestro.
+    if ((error as any)?.meta?.code === '22021' || /22021/.test((error as any)?.message ?? '')) {
+      return res.status(400).json({ code: 'texto_invalido', detail: 'El texto enviado contiene caracteres no permitidos.' });
+    }
+
     // Se registra la ruta junto al error: un 500 sin contexto obliga a
     // adivinar cuál de las veinte peticiones de la pantalla falló.
     this.log.error(`${req?.method} ${req?.url}`, error instanceof Error ? error.stack : String(error));
