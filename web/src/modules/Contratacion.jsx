@@ -55,7 +55,7 @@ export default function Contratacion({ aviso }) {
 
   const set = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value }));
   const setA = (k) => (e) => setAnexo((x) => ({ ...x, [k]: e.target.value }));
-  const deCedula = new Set(cedula?.lectura?.ok ? ["rut", "nombres", "apellidos", "fechaNacimiento", "sexo", "nacionalidad"] : []);
+  const deCedula = new Set(cedula?.lectura?.ok ? ["rut", "nombres", "apellidos", "fechaNacimiento", "sexo", "nacionalidad"].filter((k) => cedula.lectura[k]) : []);
   const existente = useMemo(() => d.rut && TRABAJADORES.find((t) => cuerpoRut(t.rut) === cuerpoRut(d.rut)), [d.rut]);
 
   const subirCedula = async (file) => {
@@ -64,9 +64,10 @@ export default function Contratacion({ aviso }) {
     try {
       const r = await leerCedula(file, await leerBase64(file));
       setCedula({ file, lectura: r });
-      if (!r.ok) aviso("No se pudo leer el reverso de la cédula. Sube una imagen más nítida del lado con las líneas «<<<», o completa a mano.");
+      if (!r.ok) aviso("No se pudo leer la cédula. Sube una foto más nítida (de frente, sin reflejos) o el reverso con las líneas «<<<», o completa a mano.");
       else setD((x) => ({
-        ...x, rut: r.rut, nombres: r.nombres, apellidos: r.apellidos, fechaNacimiento: r.fechaNacimiento, sexo: r.sexo === "F" ? "F" : "M",
+        ...x, rut: r.rut, nombres: r.nombres || x.nombres, apellidos: r.apellidos || x.apellidos,
+        fechaNacimiento: r.fechaNacimiento || x.fechaNacimiento, sexo: r.sexo ? (r.sexo === "F" ? "F" : "M") : x.sexo,
         nacionalidad: r.nacionalidad === "CHL" ? "Chilena" : x.nacionalidad,
         numeroCuenta: x.tipoCuenta === "cuenta Rut" ? cuerpoRut(r.rut) : x.numeroCuenta,
       }));
@@ -98,7 +99,7 @@ export default function Contratacion({ aviso }) {
       const id = existente ? (await api.editarTrabajador(existente.id, ficha), existente.id) : (await api.crearTrabajador(ficha)).id;
       // 3) La cédula queda en la ficha, con su vencimiento.
       if (cedula?.file && cedula.lectura?.ok && CLAVE_TIPO.carnet) {
-        await subirDocumento({ archivo: cedula.file, trabajadorId: id, tipoDocumentoId: CLAVE_TIPO.carnet, fechaVencimiento: cedula.lectura.vencimientoCedula })
+        await subirDocumento({ archivo: cedula.file, trabajadorId: id, tipoDocumentoId: CLAVE_TIPO.carnet, fechaVencimiento: cedula.lectura.vencimientoCedula || undefined })
           .catch((e) => aviso("La ficha quedó, pero la cédula no se guardó: " + (e.detail ?? e.message)));
       }
       aviso(existente ? "Contrato generado y ficha actualizada." : "Contrato generado y ficha creada.");
@@ -138,13 +139,16 @@ export default function Contratacion({ aviso }) {
         <div className="card-b" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={h3}>1 · Cédula de identidad</div>
           <label className="btn btn--sm" style={{ alignSelf: "flex-start", cursor: "pointer" }}>
-            <ScanLine size={13} /> Subir cédula (PDF o foto; debe incluir el reverso)
+            <ScanLine size={13} /> Subir cédula (PDF o foto; con el reverso es más exacto)
             <input type="file" accept=".pdf,.jpg,.jpeg,.png" hidden onChange={(e) => { subirCedula(e.target.files?.[0]); e.target.value = ""; }} />
           </label>
           {cedula?.lectura?.ok && (
             <div className="sub" style={{ fontSize: 12 }}>
-              Leída y validada: {cedula.file.name}. La cédula vence el {cedula.lectura.vencimientoCedula.split("-").reverse().join("-")}.
-              {cedula.lectura.nombreCortado
+              {cedula.lectura.fuente === "anverso"
+                ? <b style={{ color: "var(--red)" }}>Leída solo del anverso ({cedula.file.name}): el RUN coincidió en varias lecturas, pero nombres, fechas y sexo pueden venir incompletos o con errores. Revisa todo contra la cédula. </b>
+                : <>Leída y validada: {cedula.file.name}. </>}
+              {cedula.lectura.vencimientoCedula && <>La cédula vence el {cedula.lectura.vencimientoCedula.split("-").reverse().join("-")}. </>}
+              {cedula.lectura.fuente === "anverso" ? null : cedula.lectura.nombreCortado
                 ? <b style={{ color: "var(--red)" }}> El nombre viene cortado en la cédula: complétalo y revisa las tildes.</b>
                 : " Revisa las tildes de nombres y apellidos (la cédula no las trae)."}
             </div>
