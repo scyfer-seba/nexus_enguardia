@@ -1754,13 +1754,15 @@ function documentosSolicitados(t) {
       ? TIPOS_DOC.filter((td) => (td.instalacionesSolicitan ?? []).includes(t.instalacionId)).map((td) => td.clave)
       : [],
   );
-  const claves = new Set([...porCargo, ...porInstalacion]);
+  // Desvinculado: lo único que se le exige es el cierre (los mensuales van en su propia tarjeta).
+  const cierre = t.estado === "Finiquitado";
+  const claves = cierre ? new Set(["finiquito", "dictamen_1315"]) : new Set([...porCargo, ...porInstalacion]);
   return [...claves]
     .map((clave) => {
       const td = TIPO[CLAVE_TIPO[clave]];
       if (!td) return null;
       const doc = DOCUMENTOS.find((d) => d.trabajadorId === t.id && d.tipoId === td.id);
-      const origen = porCargo.has(clave)
+      const origen = cierre ? "desvinculación" : porCargo.has(clave)
         ? (porInstalacion.has(clave) ? "cargo e instalación" : "cargo")
         : "instalación";
       return { td, doc, origen };
@@ -2025,7 +2027,9 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
                   {solicitados.length - solicitadosPendientes}/{solicitados.length}
                 </span>
                 <div className="grow"><h2>Documentos solicitados</h2>
-                  <div className="sub">Lo que exige el cargo de {t.nombres} y su instalación. Carga el archivo desde cada fila.</div>
+                  <div className="sub">{t.estado === "Finiquitado"
+                    ? <>Desvinculado: se exigen el finiquito firmado (art. 177, 10 días hábiles) y el comprobante de la carta de término (art. 162, 3 días hábiles).</>
+                    : <>Lo que exige el cargo de {t.nombres} y su instalación.</>} Carga el archivo desde cada fila.</div>
                 </div>
               </div>
               <div className="tblwrap">
