@@ -5,7 +5,7 @@
 Prueba varias escalas/umbrales con Tesseract y se queda con la primera línea 2 que pasa los
 dígitos de control de la MRZ (nacimiento, vencimiento) y el DV del RUN. Si nada valida: {"ok": false}.
 """
-import io, json, re, subprocess, sys, tempfile, os
+import io, json, re, subprocess, sys, tempfile, os, time
 import pymupdf
 from PIL import Image, ImageOps
 
@@ -13,11 +13,16 @@ TESS = os.environ.get('TESSERACT', r'C:\Program Files\Tesseract-OCR\tesseract.ex
 
 def imagenes(ruta):
     if ruta.lower().endswith('.pdf'):
-        doc = pymupdf.open(ruta)
-        for p in doc:
+        for p in pymupdf.open(ruta):
             yield Image.open(io.BytesIO(p.get_pixmap(dpi=300).tobytes('png')))
     else:
-        yield Image.open(ruta)
+        yield ImageOps.exif_transpose(Image.open(ruta))  # fotos de celular: aplicar el giro guardado en EXIF
+
+def ajustar(img, lado=2400):
+    """Gris y tamaño razonable: las fotos de 4000 px no leen mejor y hacen cada pasada mucho más lenta."""
+    g = ImageOps.grayscale(img)
+    f = lado / max(g.size)
+    return g.resize((round(g.width * f), round(g.height * f)), Image.LANCZOS) if f < 1 or max(g.size) < 1400 else g
 
 def ocr(img, psm):
     with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as f:
@@ -25,7 +30,7 @@ def ocr(img, psm):
     try:
         r = subprocess.run([TESS, f.name, '-', '--psm', str(psm), '-l', 'eng', '-c',
                             'tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<'],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=20)
         return r.stdout.replace(' ', '')
     finally:
         os.unlink(f.name)
@@ -66,16 +71,28 @@ def analizar(texto):
                 'nombreCortado': len(nombre) >= 30 and not nombre.endswith('<')}
     return None
 
-def main(ruta):
+def intentos(g):
+    """Del más probable al menos. Cada pasada tarda ~1 s; el umbral (blanco/negro) rescata fotos con brillo o sombra."""
+    bn = lambda im, u: im.point(lambda p: 255 if p > u else 0)
+    yield g, 6
+    yield bn(g, 110), 6
+    yield bn(g, 140), 11
+    yield g, 11
+    for giro in (90, 270, 180):  # foto de lado o al revés
+        r = g.rotate(giro, expand=True)
+        yield r, 6
+        yield bn(r, 110), 6
+    if max(g.size) <= 2400:
+        yield bn(g.resize((g.width * 2, g.height * 2), Image.LANCZOS), 140), 6
+
+def main(ruta, limite=25):
+    fin = time.monotonic() + limite  # la API corta a los 90 s; mejor responder «no se pudo leer» a tiempo
     for img in imagenes(ruta):
-        g = ImageOps.grayscale(img)
-        for escala in (1, 2, 3):
-            base = g.resize((g.width * escala, g.height * escala), Image.LANCZOS) if escala > 1 else g
-            for umbral in (None, 140, 110):
-                im = base if umbral is None else base.point(lambda p, u=umbral: 255 if p > u else 0)
-                for psm in (6, 11):
-                    r = analizar(ocr(im, psm))
-                    if r: return r
+        for im, psm in intentos(ajustar(img)):
+            if time.monotonic() > fin:
+                return {'ok': False, 'motivo': 'tiempo'}
+            r = analizar(ocr(im, psm))
+            if r: return r
     return {'ok': False}
 
 if __name__ == '__main__':

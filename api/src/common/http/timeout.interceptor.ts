@@ -21,12 +21,15 @@ import { catchError, timeout } from 'rxjs/operators';
  * resuelve enseguida con el stream y el volcado ocurre después.
  */
 const LIMITE_MS = 30_000;
+/** Contratación lee la cédula con OCR y arma el PDF con Word (~15 s, más si Word abre en frío). */
+const LIMITE_LARGO_MS = 90_000;
 
 @Injectable()
 export class TimeoutInterceptor implements NestInterceptor {
-  intercept(_ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
+  intercept(ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const url: string = ctx.switchToHttp().getRequest()?.url ?? '';
     return next.handle().pipe(
-      timeout(LIMITE_MS),
+      timeout(url.startsWith('/v1/contratacion/') ? LIMITE_LARGO_MS : LIMITE_MS),
       catchError((err) =>
         err instanceof TimeoutError
           ? throwError(

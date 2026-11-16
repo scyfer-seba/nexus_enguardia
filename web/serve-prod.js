@@ -39,6 +39,17 @@ app.use((_req, res, next) => {
 // porque la API no depende del Host para nada (a diferencia de MinIO).
 // Reenvía la IP real del cliente: sin esto todo llegaría como 127.0.0.1 y el
 // freno de login por IP y la bitácora perderían sentido.
+// Contratación (OCR de cédula + PDF con Word) puede pasar los 35 s: proxy propio con más plazo.
+app.use(
+  '/api/v1/contratacion',
+  createProxyMiddleware({
+    target: 'http://localhost:3000/v1/contratacion',
+    changeOrigin: true,
+    proxyTimeout: 95_000,
+    timeout: 95_000,
+    on: { proxyReq: (proxyReq, req) => { const ip = req.socket?.remoteAddress; if (ip) proxyReq.setHeader('x-forwarded-for', ip); } },
+  }),
+);
 app.use(
   '/api',
   createProxyMiddleware({
