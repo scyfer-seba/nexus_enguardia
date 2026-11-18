@@ -729,11 +729,15 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
   const pendMens = (PANEL.faltantes ?? []).filter((f) => f.origen === "periodo");
   const faltaInst = (PANEL.faltantes ?? []).filter((f) => f.origen === "instalacion");
   const faltaDesv = (PANEL.faltantes ?? []).filter((f) => f.origen === "desvinculacion");
-  // Ley 21.659 / OS-10: personal operativo de seguridad sin OS10 o antecedentes vigentes NO puede prestar servicio.
+  // Ley 21.659 / OS-10: personal operativo sin OS10 o antecedentes vigentes NO puede prestar servicio, pero solo se
+  // exige lo que el cargo o la instalación piden hoy (Configuración → Cargos / tipo de documento). Nada fijo aquí.
   const OPERATIVO = /guardia|nochero|supervisor|jefe de instalaci|cctv/i;
   const vigenteDe = (t, clave) => DOCUMENTOS.some((d) => d.trabajadorId === t.id && d.clave === clave && (!d.vencimiento || dias(d.vencimiento) >= 0));
   const noTrabaja = TRABAJADORES.filter((t) => t.estado === "Activo" && OPERATIVO.test(cargoDe(t).nombre))
-    .map((t) => ({ t, faltan: ["os10", "antecedentes"].filter((k) => !vigenteDe(t, k)) }))
+    .map((t) => {
+      const exigidos = new Set(documentosSolicitados(t).map((x) => x.td.clave));
+      return { t, faltan: ["os10", "antecedentes"].filter((k) => exigidos.has(k) && !vigenteDe(t, k)) };
+    })
     .filter((x) => x.faltan.length);
   const porTrab = Object.values(faltaInst.reduce((g, f) => ((g[f.id] ??= { ...f, faltan: [] }).faltan.push(f.falta), g), {}));
   const semana = stats.hoy + stats.critico;
@@ -795,7 +799,7 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
           detalle={faltaInst.length ? `En ${porTrab.length} trabajador(es) · detalle abajo` : "Instalaciones completas"}
           onClick={() => document.getElementById("falta-inst")?.scrollIntoView({ behavior: "smooth" })} />
         <AlertaBloque tono="rojo" icon={AlertTriangle} n={noTrabaja.length} titulo="No pueden prestar servicio"
-          detalle={noTrabaja.length ? "OS10 o antecedentes vencidos o faltantes · detalle abajo" : "Todo el personal operativo habilitado"}
+          detalle={noTrabaja.length ? "OS10 o antecedentes exigidos, vencidos o faltantes · detalle abajo" : "Todo el personal operativo habilitado"}
           onClick={() => document.getElementById("no-trabaja")?.scrollIntoView({ behavior: "smooth" })} />
         <AlertaBloque tono="gris" icon={FileCheck2} n={faltaDesv.length} titulo="Cierre de desvinculaciones"
           detalle={faltaDesv.length ? `${faltaDesv.filter(plazoCierreVencido).length} con plazo legal vencido` : "Todo el cierre documentado"}
@@ -935,7 +939,7 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
           <div className="card-h">
             <span className="badge b-vencido mono">{noTrabaja.length}</span>
             <div className="grow"><h2>No pueden prestar servicio</h2>
-              <div className="sub">Personal operativo activo sin credencial OS10 o certificado de antecedentes vigente (Ley 21.659). Es lo primero que revisa una fiscalización.</div></div>
+              <div className="sub">Personal operativo activo sin credencial OS10 o certificado de antecedentes vigente, cuando su cargo o instalación lo exige (Ley 21.659). Es lo primero que revisa una fiscalización.</div></div>
           </div>
           <div className="tblwrap">
             <table className="tbl">
