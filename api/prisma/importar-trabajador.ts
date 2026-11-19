@@ -63,6 +63,8 @@ const REGLAS: [RegExp, string][] = [
   [/^licencia de conducir/, 'licencia_conducir'],
   [/manipulaci.n de alimentos/, 'manip_alimentos'],
   [/manejo extintores/, 'extintores'],
+  [/^charla de seguridad/, 'charla_acceso'],
+  [/^anexo de contrato/, 'anexo'],
 ];
 const claveDe = (carpeta: string) => REGLAS.find(([re]) => re.test(sinTilde(carpeta).toLowerCase()))?.[1];
 
