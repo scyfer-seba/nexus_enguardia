@@ -7,6 +7,7 @@ import { STORAGE, type AlmacenArchivos } from '../domain/puertos';
 import { esDeSemilla } from './obtener-descarga.use-case';
 import { contextoActual } from '../../../common/tenant/contexto';
 import { PERMISOS, TIPOS_SENSIBLES } from '../../../../packages/domain/documentos.schema';
+import { construirFichaPdf, datosFicha } from '../../personal/ficha-pdf';
 
 /** Tope de seguridad: por encima, el ZIP tarda demasiado y satura memoria. */
 const MAXIMO_ARCHIVOS = 2_000;
@@ -22,6 +23,7 @@ const MAXIMO_ARCHIVOS = 2_000;
  *     ACREDITACION/
  *       2027-03-15 Credencial OS-10 v3.pdf
  *     _INVENTARIO.csv
+ *     _FICHA DEL TRABAJADOR.pdf
  *
  * Decisiones que importan:
  *
@@ -55,7 +57,8 @@ export class ExportarZipUseCase {
     instalacionId?: string;
     soloVencidos?: boolean;
   }): Promise<{ stream: Readable; nombre: string }> {
-    const veSalud = contextoActual().permisos.has(PERMISOS.DOC_SENSIBLE); // se lee aquí: el ZIP se arma en segundo plano
+    const { tenantId, usuarioId, permisos } = contextoActual(); // se lee aquí: el ZIP se arma en segundo plano
+    const veSalud = permisos.has(PERMISOS.DOC_SENSIBLE);
     const datos = await this.prisma.enTenant(async (tx) => {
       const trabajadores = await tx.trabajador.findMany({
         where: {
@@ -66,6 +69,7 @@ export class ExportarZipUseCase {
         include: {
           cargo: true,
           instalacion: true,
+          supervisor: { select: { nombres: true, apellidos: true } },
           documentos: {
             where: { deletedAt: null },
             include: {
@@ -107,6 +111,14 @@ export class ExportarZipUseCase {
           detail: `La selección tiene ${total} documentos y el máximo por ZIP es ${MAXIMO_ARCHIVOS}. Filtra por instalación o exporta por partes.`,
         });
       }
+
+      // Datos de la ficha (la misma que se descarga suelta): se leen aquí, dentro de la transacción;
+      // el PDF se arma después, al poblar el ZIP, sin volver a la base.
+      const [empresa, usuario] = await Promise.all([
+        tx.tenant.findUniqueOrThrow({ where: { id: tenantId } }),
+        tx.usuario.findUnique({ where: { id: usuarioId }, select: { nombre: true } }),
+      ]);
+      for (const t of trabajadores) (t as any).__ficha = datosFicha(t, empresa, usuario?.nombre ?? 'Usuario', t.documentos);
 
       return trabajadores;
     });
@@ -225,6 +237,12 @@ export class ExportarZipUseCase {
         });
 
       zip.append(inventarioCsv(t, inventario), { name: `${carpeta}/_INVENTARIO.csv` });
+      try {
+        zip.append(Buffer.from(await construirFichaPdf(t.__ficha)), { name: `${carpeta}/_FICHA DEL TRABAJADOR.pdf` });
+      } catch (e: any) {
+        // Sin ficha el expediente sigue sirviendo: se registra y se continúa.
+        this.log.warn(`No se pudo generar la ficha de ${t.rut}: ${e?.message ?? e}`);
+      }
     }
 
     await zip.finalize();

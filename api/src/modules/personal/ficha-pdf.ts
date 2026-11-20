@@ -15,6 +15,34 @@ export interface DatosFicha {
   documentos: { nombre: string; categoria: string; fechaEmision: Date | null; fechaVencimiento: Date | null }[];
 }
 
+/** Claves de los documentos que se resumen en la ficha. */
+export const DOCS_FICHA = ['contrato', 'os10'];
+
+/**
+ * Arma los datos de la ficha desde lo que ya trae Prisma (trabajador con cargo, instalación y supervisor;
+ * documentos con su tipo). Lo usan la descarga suelta y el expediente ZIP: así salen idénticas.
+ */
+export function datosFicha(
+  t: any,
+  empresa: { nombre: string; rut: string; config: unknown },
+  generadoPor: string,
+  docs: { tipo: { clave: string; nombre: string; categoria: string }; fechaEmision: Date | null; fechaVencimiento: Date | null }[],
+): DatosFicha {
+  const logo = (empresa.config as any)?.logo;
+  return {
+    empresa: { nombre: empresa.nombre, rut: empresa.rut, logo: logo?.base64 ? { datos: Buffer.from(logo.base64, 'base64'), mime: logo.mime as string } : undefined },
+    generadoPor,
+    trabajador: {
+      ...t, cargo: t.cargo?.nombre ?? null, instalacion: t.instalacion?.nombre ?? null, cliente: t.instalacion?.cliente ?? null,
+      direccionInstalacion: [t.instalacion?.direccion, t.instalacion?.comuna].filter(Boolean).join(', ') || null,
+      supervisor: t.supervisor ? `${t.supervisor.nombres} ${t.supervisor.apellidos}` : null,
+    },
+    documentos: docs.filter((x) => DOCS_FICHA.includes(x.tipo.clave))
+      .map((x) => ({ nombre: x.tipo.nombre, categoria: x.tipo.categoria, fechaEmision: x.fechaEmision, fechaVencimiento: x.fechaVencimiento }))
+      .sort((a, b) => a.categoria.localeCompare(b.categoria) || a.nombre.localeCompare(b.nombre)),
+  };
+}
+
 const A4 = { w: 595.28, h: 841.89 }, M = 42;
 const ROJO = rgb(0.78, 0.09, 0.13), TINTA = rgb(0.11, 0.12, 0.15), GRIS = rgb(0.42, 0.44, 0.48), LINEA = rgb(0.86, 0.87, 0.89);
 const VERDE = rgb(0.1, 0.5, 0.25), AMBAR = rgb(0.7, 0.45, 0.05);

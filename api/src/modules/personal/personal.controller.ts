@@ -3,7 +3,7 @@ import {
   Param, ParseUUIDPipe, Patch, Post, Query, Res, UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { construirFichaPdf } from './ficha-pdf';
+import { construirFichaPdf, datosFicha, DOCS_FICHA } from './ficha-pdf';
 import { Prisma } from '@prisma/client';
 import { PermisosGuard, Requiere } from '../../common/rbac/permisos.guard';
 import { PERMISOS } from '../../../packages/domain/documentos.schema';
@@ -105,20 +105,9 @@ export class PersonalController {
       const [empresa, usuario, docs] = await Promise.all([
         tx.tenant.findUniqueOrThrow({ where: { id: tenantId } }),
         tx.usuario.findUnique({ where: { id: usuarioId }, select: { nombre: true } }),
-        tx.documento.findMany({ where: { trabajadorId: id, deletedAt: null, tipo: { clave: { in: ['contrato', 'os10'] } } }, include: { tipo: true }, orderBy: { createdAt: 'asc' } }),
+        tx.documento.findMany({ where: { trabajadorId: id, deletedAt: null, tipo: { clave: { in: DOCS_FICHA } } }, include: { tipo: true }, orderBy: { createdAt: 'asc' } }),
       ]);
-      const logo = (empresa.config as any)?.logo;
-      return {
-        empresa: { nombre: empresa.nombre, rut: empresa.rut, logo: logo?.base64 ? { datos: Buffer.from(logo.base64, 'base64'), mime: logo.mime as string } : undefined },
-        generadoPor: usuario?.nombre ?? 'Usuario',
-        trabajador: {
-          ...t, cargo: t.cargo?.nombre ?? null, instalacion: t.instalacion?.nombre ?? null, cliente: t.instalacion?.cliente ?? null,
-          direccionInstalacion: [t.instalacion?.direccion, t.instalacion?.comuna].filter(Boolean).join(', ') || null,
-          supervisor: t.supervisor ? `${t.supervisor.nombres} ${t.supervisor.apellidos}` : null,
-        },
-        documentos: docs.map((x) => ({ nombre: x.tipo.nombre, categoria: x.tipo.categoria, fechaEmision: x.fechaEmision, fechaVencimiento: x.fechaVencimiento }))
-          .sort((a, b) => a.categoria.localeCompare(b.categoria) || a.nombre.localeCompare(b.nombre)),
-      };
+      return datosFicha(t, empresa, usuario?.nombre ?? 'Usuario', docs);
     });
     const pdf = await construirFichaPdf(datos);
     const nombre = `Ficha - ${datos.trabajador.nombres} ${datos.trabajador.apellidos}`.replace(/[^\w.\- ]/g, '_');
