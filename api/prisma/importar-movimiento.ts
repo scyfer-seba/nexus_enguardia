@@ -32,6 +32,7 @@ if (!RAIZ) throw new Error('Uso: importar-movimiento.ts "<carpeta MOVIMIENTO>" [
 const INSTALACIONES: Record<string, string> = {
   LOMAS: '576cf83f-7657-44cb-8980-da8396ecfbef', // Lomas del parque 2
   'LOMAS I_TALCA': 'd1f92e6b-828e-45c1-b6e9-c79862da1a47', // Lomas del parque 1
+  'VIÑA ALAMEDA': 'd79e41fb-de38-449c-ba70-fb2409f0290b', // Viña Alameda (Villa Alegre)
   TENO: 'fbfdc3fa-b338-4959-a489-90a89de289f4', // Plaza Norte
 };
 /** Inicio del nombre del archivo → clave de tipo. */
