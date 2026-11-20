@@ -1949,8 +1949,7 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
 
   /**
    * Expediente en ZIP con la estructura de una carpeta física de RR.HH.:
-   * una carpeta por trabajador, subcarpeta por categoría, y un inventario
-   * que deja constancia de lo que falta.
+   * una carpeta por trabajador, subcarpeta por categoría y la ficha del trabajador.
    */
   const bajarExpediente = async () => {
     setZip(true);
