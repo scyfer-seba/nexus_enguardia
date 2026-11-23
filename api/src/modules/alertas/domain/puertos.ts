@@ -7,5 +7,5 @@ export interface EnvioCorreo {
   /** Un correo por documento que está por vencer. */
   enviarAviso(aviso: AvisoDocumento): Promise<void>;
   /** Correo de prueba: sirve para comprobar remitente, servidor y bandeja de entrada. */
-  enviarPrueba(destinatarios: string[]): Promise<void>;
+  enviarPrueba(destinatarios: string[], tenantId?: string): Promise<void>;
 }

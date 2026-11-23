@@ -15,6 +15,9 @@ export interface AvisoDocumento {
   enlace: string;
   /** Muestra con datos de ejemplo: el asunto lleva «[PRUEBA]» y el correo lo dice. */
   prueba?: boolean;
+  /** Para el registro de correos enviados (módulo «Correos»). */
+  tenantId?: string;
+  documentoId?: string;
 }
 
 /** `tenants.config.alertas`: lo que se edita en Configuración → Notificaciones. */
@@ -114,6 +117,8 @@ export class EvaluarVencimientosUseCase {
 
       try {
         await this.correo.enviarAviso({
+          tenantId,
+          documentoId,
           para,
           tipo: d.tipo.nombre,
           trabajador: `${d.trabajador.nombres} ${d.trabajador.apellidos}`,

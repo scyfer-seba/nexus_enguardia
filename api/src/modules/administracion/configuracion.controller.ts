@@ -109,7 +109,7 @@ export class ConfiguracionController {
       throw new ConflictException({ code: 'sin_destinatarios', detail: 'Agrega y guarda al menos un destinatario antes de probar.' });
     }
     try {
-      await this.correo.enviarPrueba(destinatarios);
+      await this.correo.enviarPrueba(destinatarios, tenantId);
     } catch (e: any) {
       throw new ConflictException({ code: 'envio_fallido', detail: `El servidor de correo rechazó el envío: ${e?.message ?? e}` });
     }

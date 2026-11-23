@@ -29,6 +29,7 @@ import {
 import SistemaGestion from "./modules/SistemaGestion.jsx";
 import Auditorias from "./modules/Auditorias.jsx";
 import Generador from "./modules/Generador.jsx";
+import Correos from "./modules/Correos.jsx";
 import Reportes from "./modules/Reportes.jsx";
 import Mensuales, { MensualesTrabajador, pendientesMensuales } from "./modules/Mensuales.jsx";
 import Liquidaciones from "./modules/Liquidaciones.jsx";
@@ -441,6 +442,8 @@ const CSS = `
 const HOY = new Date();
 const iso = (d) => d.toISOString().slice(0, 10);
 const offset = (n) => { const d = new Date(HOY); d.setDate(d.getDate() + n); return iso(d); };
+/** Lo que va en la columna de fecha: el vencimiento, o la fecha sugerida de revisión (prevención). */
+const fechaDoc = (d, sin = "—") => d.vencimiento ? fmt(d.vencimiento) : d.revision ? `Revisión ${fmt(d.revision)}` : sin;
 const fmt = (s) => s ? new Date(s + "T00:00:00").toLocaleDateString("es-CL", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 const dias = (s) => Math.round((new Date(s + "T00:00:00") - new Date(iso(HOY) + "T00:00:00")) / 864e5);
 
@@ -460,7 +463,8 @@ const habilesDesde = (iso) => {
 const plazoCierreVencido = (f) => f.fechaTermino && PLAZO_CIERRE[f.falta] != null && habilesDesde(f.fechaTermino) > PLAZO_CIERRE[f.falta];
 
 const estadoDoc = (d) => {
-  if (!d.vencimiento) return "permanente";
+  // Prevención (tipos de revisión): no vencen; dentro de 30 días o pasada la fecha piden «revisar», sin bloquear.
+  if (!d.vencimiento) return d.revision && !d.sinAlerta && dias(d.revision) <= 30 ? "revisar" : "permanente";
   if (d.sinAlerta) return "no_aplica";
   const n = dias(d.vencimiento);
   if (n < 0) return "vencido";
@@ -483,6 +487,7 @@ const ESTADO_META = {
   pronto: { label: "Por vencer", cls: "b-pronto" },
   vigente: { label: "Vigente", cls: "b-ok" },
   permanente: { label: "Sin vencimiento", cls: "b-perm" },
+  revisar: { label: "Revisar", cls: "b-pronto" },
   no_aplica: { label: "Sin vínculo vigente", cls: "b-perm" },
 };
 
@@ -511,6 +516,7 @@ function Estado({ doc, dense }) {
   if (!dense) {
     if (e === "vencido") txt = `Vencido hace ${Math.abs(n)} d`;
     else if (e === "critico" || e === "pronto") txt = `${n} d restantes`;
+    else if (e === "revisar") txt = dias(doc.revision) < 0 ? "Revisión pendiente" : `Revisar en ${dias(doc.revision)} d`;
   }
   return (
     <span className={`badge ${m.cls}`}>
@@ -717,7 +723,7 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
   useEffect(() => { if (puede("adm.config")) api.almacenamiento().then(setAlm).catch(() => {}); }, []);
   const [cola, setCola] = useState("todos");
   const stats = useMemo(() => {
-    const g = { vencido: 0, hoy: 0, critico: 0, pronto: 0, vigente: 0, permanente: 0 };
+    const g = { vencido: 0, hoy: 0, critico: 0, pronto: 0, vigente: 0, permanente: 0, revisar: 0, no_aplica: 0 };
     DOCUMENTOS.forEach((d) => { g[estadoDoc(d)]++; });
     return g;
   }, []);
@@ -741,7 +747,7 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
     .filter((x) => x.faltan.length);
   const porTrab = Object.values(faltaInst.reduce((g, f) => ((g[f.id] ??= { ...f, faltan: [] }).faltan.push(f.falta), g), {}));
   const semana = stats.hoy + stats.critico;
-  const alDia = stats.vigente + stats.permanente;
+  const alDia = stats.vigente + stats.permanente + (stats.revisar ?? 0);
   const total = DOCUMENTOS.length;
   const pctAlDia = total ? Math.round((alDia / total) * 100) : 100;
   const segmentos = [
@@ -788,6 +794,9 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
         <AlertaBloque tono="gris" icon={Clock} n={stats.pronto} titulo="Por vencer en 30 días"
           detalle="Para ir planificando renovaciones"
           onClick={() => ir("control", { estado: "pronto" })} />
+        <AlertaBloque tono="gris" icon={FileCheck2} n={stats.revisar} titulo="Prevención: considerar revisión"
+          detalle={stats.revisar ? "Sugerencia para el prevencionista · no vence ni bloquea" : "Nada por revisar"}
+          onClick={() => ir("control", { estado: "revisar" })} />
       </div>
 
       {/* Lo que falta (no es que venza): mensuales pedidos, requisitos de instalación y cierre de desvinculaciones. */}
@@ -992,6 +1001,7 @@ const FILTROS_ESTADO = [
   { id: "pronto", label: "30 días" },
   { id: "por_vencer", label: "Por vencer (hasta 30 días)" },
   { id: "vigente", label: "Vigentes" },
+  { id: "revisar", label: "Por revisar (prevención)" },
 ];
 /** Los cuadros de alerta del panel y el badge del topbar agrupan más de un
  *  estado (p.ej. "vencidos" = vencido+hoy). No son chips propios —para no
@@ -1145,7 +1155,7 @@ function Documentos({ eyebrow, titulo, sub, tipos, verDoc, verFicha, aviso, esta
                       </td>
                       <td style={{ fontSize: 13, color: "var(--muted)" }}>{instDe(t).nombre}</td>
                       <td className="mono" style={{ fontSize: 12.5, color: "var(--muted)" }}>{fmt(d.emision)}</td>
-                      <td className="mono" style={{ fontSize: 12.5 }}>{fmt(d.vencimiento)}</td>
+                      <td className="mono" style={{ fontSize: 12.5 }}>{fechaDoc(d)}</td>
                       <td><Estado doc={d} /></td>
                       <td style={{ fontSize: 12.5, color: "var(--muted)" }}>{d.responsable}</td>
                       <td><ChevronRight size={15} className="rowgo" /></td>
@@ -1312,7 +1322,7 @@ function DocDrawer({ doc, cerrar, verFicha, aviso, recargar }) {
 
               <div className="grid" style={{ gridTemplateColumns: "1fr 1fr", gap: 16 }}>
                 <Campo label="Fecha de emisión" icon={CalendarDays}>{fmt(doc.emision)}</Campo>
-                <Campo label="Fecha de vencimiento" icon={Clock}>{doc.vencimiento ? fmt(doc.vencimiento) : "Sin vencimiento"}</Campo>
+                <Campo label={!doc.vencimiento && doc.revision ? "Considerar revisión" : "Fecha de vencimiento"} icon={Clock}>{doc.vencimiento ? fmt(doc.vencimiento) : doc.revision ? `${fmt(doc.revision)} (no vence)` : "Sin vencimiento"}</Campo>
                 <Campo label="Responsable" icon={UserCog}>{doc.responsable}</Campo>
                 <Campo label="Instalación" icon={Building2}>{instDe(t).nombre}</Campo>
                 <Campo label="Categoría" icon={FolderOpen}>{tp.categoria}</Campo>
@@ -1401,8 +1411,8 @@ function DocDrawer({ doc, cerrar, verFicha, aviso, recargar }) {
             </button>
           )}
           <button className="btn" onClick={cerrar} disabled={ocupado}>Cerrar</button>
-          {puede("doc.subir") && tp.vence && (
-            <button className="btn" onClick={() => setRenovando(renovando === false ? (doc.vencimiento ?? "") : false)}>
+          {puede("doc.subir") && (tp.vence || tp.esRevision) && (
+            <button className="btn" onClick={() => setRenovando(renovando === false ? (doc.vencimiento ?? doc.revision ?? "") : false)}>
               <RotateCcw size={15} /> {renovando === false ? "Renovar" : "Cancelar renovación"}
             </button>
           )}
@@ -1547,7 +1557,7 @@ function SubirDocumentos({ trabajador, archivos, cerrar, terminado, aviso, tipoI
                 }} />
               </div>
               <div className="field">
-                <label>Vencimiento {tipo?.vence && !tipo?.venceOpcional ? "(obligatorio)" : "(opcional)"}</label>
+                <label>{tipo?.esRevision ? "Considerar revisión (opcional, no vence)" : `Vencimiento ${tipo?.vence && !tipo?.venceOpcional ? "(obligatorio)" : "(opcional)"}`}</label>
                 <input type="date" className="input" value={vencimiento} onChange={(e) => setVencimiento(e.target.value)} disabled={subiendo} />
               </div>
             </div>
@@ -2101,7 +2111,7 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
                         <td style={{ textAlign: "right" }}>
                           {doc
                             ? <span className="mono" style={{ fontSize: 11.5, color: "var(--faint)" }}>
-                                {doc.vencimiento ? fmt(doc.vencimiento) : "Permanente"}
+                                {fechaDoc(doc, "Permanente")}
                               </span>
                             : puede("doc.subir") && (
                               <button className="btn btn--sm btn--red"
@@ -2158,7 +2168,7 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 13 }}>
                     <Estado doc={d} />
                     <span className="mono" style={{ marginLeft: "auto", fontSize: 11.5, color: "var(--faint)" }}>
-                      {d.vencimiento ? fmt(d.vencimiento) : "Permanente"}
+                      {fechaDoc(d, "Permanente")}
                     </span>
                   </div>
                 </div>
@@ -3122,6 +3132,7 @@ const construirNav = (vencidos, trabajadores) => [
     { id: "usuarios", label: "Usuarios", icon: UserCog, permiso: "adm.usuarios" },
     { id: "roles", label: "Roles y permisos", icon: Shield, permiso: "adm.roles" },
     { id: "bitacora", label: "Bitácora", icon: ScrollText, permiso: "adm.bitacora" },
+    { id: "correos", label: "Correos", icon: Mail, permiso: "adm.config" },
     { id: "config", label: "Configuración", icon: Settings, permiso: "adm.config" },
   ]},
 ]
@@ -3134,7 +3145,7 @@ const TITULOS = {
   envios: "Cargar información", panel: "Panel", alertas: "Alertas", control: "Control documental", personal: "Personal",
   contratos: "Contratos", anexos: "Anexos", finiquitos: "Finiquitos", liquidaciones: "Liquidaciones", mensuales: "Documentos mensuales",
   certificados: "Certificados", instalaciones: "Instalaciones", cargos: "Cargos",
-  usuarios: "Usuarios", roles: "Roles y permisos", bitacora: "Bitácora", config: "Configuración",
+  usuarios: "Usuarios", roles: "Roles y permisos", bitacora: "Bitácora", correos: "Correos", config: "Configuración",
   sgi: "Sistema de gestión", auditorias: "Auditorías",
   generador: "Generador", reportes: "Reportes",
 };
@@ -3414,6 +3425,7 @@ export default function App() {
     sgi: <SistemaGestion aviso={aviso} />,
     auditorias: <Auditorias aviso={aviso} />,
     generador: <Generador aviso={aviso} />,
+    correos: <Correos aviso={aviso} />,
     reportes: <Reportes aviso={aviso} />,
   };
 

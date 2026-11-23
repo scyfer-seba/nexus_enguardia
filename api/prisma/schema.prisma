@@ -252,6 +252,8 @@ model TipoDocumento {
   /// obligatoria al cargarlo (un contrato indefinido que luego un anexo acota).
   /// Con `requiereVencimiento=true` + esto, la fecha es opcional.
   vencimientoOpcional Boolean @default(false)
+  /// Prevención: la fecha es «considerar revisión» (no vence, no bloquea, sin correo).
+  esRevision Boolean @default(false)
   /// IDs de instalaciones que EXIGEN este tipo a todo trabajador asignado a
   /// ellas, además de lo que pida el cargo. Vacío = ninguna instalación lo
   /// pide por sí misma. Columna añadida por ALTER (ver sql/), no por db push.
@@ -277,6 +279,8 @@ model Documento {
   fechaEmision    DateTime? @db.Date
   /// Única fuente de verdad del estado. NULL = documento permanente.
   fechaVencimiento DateTime? @db.Date
+  /// Tipos de revisión: fecha sugerida de revisión (fechaVencimiento queda null).
+  fechaRevision   DateTime?  @db.Date
   responsableId   String?   @db.Uuid
   versionActual   Int       @default(1)
   favorito        Boolean   @default(false)
@@ -634,4 +638,22 @@ model ArchivoLiquidacion {
 
   @@index([tenantId, loteId])
   @@map("archivos_liquidacion")
+}
+
+/// Todo correo que sale de la plataforma (módulo «Correos», solo administrador). Lo crea 10-revision-y-correos.sql.
+model CorreoEnviado {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  tipo        String
+  para        String[]
+  asunto      String
+  documento   String?
+  trabajador  String?
+  documentoId String?  @db.Uuid
+  estado      String
+  error       String?
+
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@map("correos_enviados")
 }

@@ -72,6 +72,10 @@ export class RegistrarDocumentoUseCase {
         nombre = `${tipo.nombre} · ${nombrePeriodo(periodo)}`;
       }
 
+      // Tipos de revisión (prevención): la fecha es «considerar revisión», no vencimiento.
+      const fechaSugerida = dto.fechaVencimiento ?? (tipo.vigenciaMeses && dto.fechaEmision ? sumarMeses(dto.fechaEmision, tipo.vigenciaMeses) : null);
+      const fechaRevision = tipo.esRevision ? fechaSugerida : null;
+
       // La regla de negocio vive en la entidad, no en el servicio.
       const doc = Documento.crear({
         id: randomUUID(),
@@ -79,7 +83,7 @@ export class RegistrarDocumentoUseCase {
         tipoDocumentoId: dto.tipoDocumentoId,
         nombre,
         fechaEmision: dto.fechaEmision ?? null,
-        fechaVencimiento: dto.fechaVencimiento ?? (tipo.vigenciaMeses && dto.fechaEmision ? sumarMeses(dto.fechaEmision, tipo.vigenciaMeses) : null),
+        fechaVencimiento: tipo.esRevision ? null : fechaSugerida,
         // "Renovable" (vencimientoOpcional): el tipo tiene avisos configurados
         // pero no obliga a poner fecha al cargar el documento.
         requiereVencimiento: tipo.requiereVencimiento && !tipo.vencimientoOpcional,
@@ -95,6 +99,7 @@ export class RegistrarDocumentoUseCase {
           nombre: doc.nombre,
           fechaEmision: doc.fechaEmision,
           fechaVencimiento: doc.fechaVencimiento,
+          fechaRevision,
           responsableId: dto.responsableId ?? usuarioId,
           // Prisma exige su propio tipo de entrada para columnas jsonb: es
           // más estricto que un objeto cualquiera porque prohíbe `undefined`,

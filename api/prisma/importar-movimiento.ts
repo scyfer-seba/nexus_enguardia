@@ -96,12 +96,14 @@ async function main() {
           let doc = await tx.documento.findFirst({ where: { trabajadorId: w.id, tipoDocumentoId: tipo.id, deletedAt: null }, orderBy: { createdAt: 'asc' } });
           if (doc && (await tx.documentoVersion.count({ where: { documentoId: doc.id, hashSha256: sha } }))) return 'sin cambios (ya cargado)';
           if (!APLICAR) return doc ? 'cargaría como versión nueva' : 'crearía documento';
-          const vence = fechas?.fechaVencimiento ? new Date(fechas.fechaVencimiento) : null;
+          const fecha = fechas?.fechaVencimiento ? new Date(fechas.fechaVencimiento) : null;
+          // Tipos de revisión (prevención): la fecha es de revisión, no vence ni programa correos.
+          const vence = tipo.esRevision ? null : fecha, revision = tipo.esRevision ? fecha : null;
           if (!doc) {
             doc = await tx.documento.create({ data: { id: randomUUID(), tenantId, trabajadorId: w.id, tipoDocumentoId: tipo.id, nombre: tipo.nombre,
-              fechaEmision: fechas?.fechaEmision ? new Date(fechas.fechaEmision) : null, fechaVencimiento: vence, responsableId: admin.id, metadatos: { origen: 'movimiento' } } });
-          } else if (vence) {
-            await tx.documento.update({ where: { id: doc.id }, data: { fechaEmision: fechas?.fechaEmision ? new Date(fechas.fechaEmision) : doc.fechaEmision, fechaVencimiento: vence } });
+              fechaEmision: fechas?.fechaEmision ? new Date(fechas.fechaEmision) : null, fechaVencimiento: vence, fechaRevision: revision, responsableId: admin.id, metadatos: { origen: 'movimiento' } } });
+          } else if (fecha) {
+            await tx.documento.update({ where: { id: doc.id }, data: { fechaEmision: fechas?.fechaEmision ? new Date(fechas.fechaEmision) : doc.fechaEmision, fechaVencimiento: vence, fechaRevision: revision } });
             await tx.alerta.deleteMany({ where: { documentoId: doc.id } });
           }
           if (vence) await tx.alerta.createMany({ data: tipo.diasAlerta.map((d) => ({ tenantId, documentoId: doc!.id, diasAntes: d, fechaObjetivo: new Date(vence.getTime() - d * 86_400_000) })), skipDuplicates: true });

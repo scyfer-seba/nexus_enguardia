@@ -4,6 +4,7 @@ import { ProgramadorAlertas } from './application/programador-alertas';
 import { GenerarExigenciasPeriodoUseCase } from './application/generar-exigencias-periodo.use-case';
 import { CorreoConsola } from './infrastructure/correo.consola';
 import { CorreoSmtp } from './infrastructure/correo.smtp';
+import { CorreoRegistrado } from './infrastructure/correo.registrado';
 import { CORREO } from './domain/puertos';
 import { PrismaService } from '../../common/tenant/prisma.service';
 
@@ -24,17 +25,19 @@ import { PrismaService } from '../../common/tenant/prisma.service';
     ProgramadorAlertas,
     {
       provide: CORREO,
-      useFactory: () => {
+      inject: [PrismaService],
+      // Todo correo pasa por CorreoRegistrado: queda en correos_enviados (módulo «Correos»).
+      useFactory: (prisma: PrismaService) => {
         const log = new Logger('Alertas');
         if (process.env.SMTP_URL) {
           // Un SMTP_URL mal escrito no debe tumbar la API entera: se avisa y se sigue sin envío.
-          try { return new CorreoSmtp(); } catch (e: any) {
+          try { return new CorreoRegistrado(new CorreoSmtp(), prisma, true); } catch (e: any) {
             log.error(`SMTP_URL inválida (${e?.message ?? e}): los avisos por correo NO se enviarán hasta corregirla.`);
-            return new CorreoConsola();
+            return new CorreoRegistrado(new CorreoConsola(), prisma, false);
           }
         }
         log.warn('SMTP_URL no está definida: los avisos por correo se escribirán en el registro y NADIE los recibirá.');
-        return new CorreoConsola();
+        return new CorreoRegistrado(new CorreoConsola(), prisma, false);
       },
     },
   ],

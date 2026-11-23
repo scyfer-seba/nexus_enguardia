@@ -5,6 +5,7 @@ import { UsuariosController } from './usuarios.controller';
 import { OrganizacionController } from './organizacion.controller';
 import { ConfiguracionController } from './configuracion.controller';
 import { AlmacenamientoController } from './almacenamiento.controller';
+import { CorreosController } from './correos.controller';
 import { PrismaService } from '../../common/tenant/prisma.service';
 
 /**
@@ -13,7 +14,7 @@ import { PrismaService } from '../../common/tenant/prisma.service';
  */
 @Module({
   imports: [AlertasModule],
-  controllers: [RolesController, UsuariosController, OrganizacionController, ConfiguracionController, AlmacenamientoController],
+  controllers: [RolesController, UsuariosController, OrganizacionController, ConfiguracionController, AlmacenamientoController, CorreosController],
   providers: [PrismaService],
 })
 export class AdministracionModule {}

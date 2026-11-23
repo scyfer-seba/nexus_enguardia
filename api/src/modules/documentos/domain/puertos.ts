@@ -18,13 +18,15 @@ export interface FilaDocumento {
   diasRestantes: number | null;
   fechaEmision: Date | null;
   fechaVencimiento: Date | null;
+  /** Tipos de revisión (prevención): fecha sugerida de revisión; no vence. */
+  fechaRevision: Date | null;
   versionActual: number;
   favorito: boolean;
   /** AAAA-MM en los tipos mensuales; null en el resto. */
   periodo: string | null;
   responsable: string | null;
   trabajador: { id: string; nombres: string; apellidos: string; rut: string; instalacion: string | null };
-  tipo: { id: string; clave: string; nombre: string; categoria: string; critico: boolean };
+  tipo: { id: string; clave: string; nombre: string; categoria: string; critico: boolean; esRevision: boolean };
 }
 
 export interface DocumentoRepositorio {

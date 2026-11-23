@@ -131,6 +131,7 @@ export const api = {
     pedir('/v1/documentos/' + id + '/comentarios', { method: 'POST', body: JSON.stringify({ texto }) }),
   eliminarDocumento: (id) => pedir('/v1/documentos/' + id, { method: 'DELETE' }),
 
+  correos: (dias = 30) => pedir('/v1/correos?dias=' + dias),
   crearTrabajador: (datos) => pedir('/v1/personal', { method: 'POST', body: JSON.stringify(datos) }),
   editarTrabajador: (id, datos) =>
     pedir('/v1/personal/' + id, { method: 'PATCH', body: JSON.stringify(datos) }),
@@ -358,7 +359,7 @@ export async function cargarTodo() {
 
   reemplazar(TIPOS_DOC, (cat.tipos ?? []).map((t) => ({
     id: t.id, clave: t.clave, nombre: t.nombre, categoria: t.categoria,
-    vence: t.requiereVencimiento, venceOpcional: t.vencimientoOpcional ?? false, periodico: t.periodico ?? false, critico: t.critico, vigenciaMeses: t.vigenciaMeses ?? null,
+    vence: t.requiereVencimiento, venceOpcional: t.vencimientoOpcional ?? false, esRevision: t.esRevision ?? false, periodico: t.periodico ?? false, critico: t.critico, vigenciaMeses: t.vigenciaMeses ?? null,
     alerta: t.diasAlerta?.[0] ?? 30, diasAlerta: t.diasAlerta ?? [],
     instalacionesSolicitan: t.instalacionesSolicitan ?? [],
   })));
@@ -398,7 +399,7 @@ export async function cargarTodo() {
     sinAlerta: noVigentes.has(d.trabajador.id),
     id: d.id, trabajadorId: d.trabajador.id, tipoId: d.tipo.id, clave: d.tipo.clave,
     nombre: d.nombre, categoria: d.tipo.categoria,
-    emision: soloFecha(d.fechaEmision), vencimiento: soloFecha(d.fechaVencimiento),
+    emision: soloFecha(d.fechaEmision), vencimiento: soloFecha(d.fechaVencimiento), revision: soloFecha(d.fechaRevision),
     responsable: d.responsable ?? 'Sin responsable', version: d.versionActual,
     favorito: d.favorito, periodo: d.periodo ?? null,
   })));

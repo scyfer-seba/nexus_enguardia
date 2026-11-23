@@ -4,9 +4,9 @@ import { EvaluarVencimientosUseCase } from './evaluar-vencimientos.use-case';
 import { GenerarExigenciasPeriodoUseCase } from './generar-exigencias-periodo.use-case';
 
 /** Los avisos salen en horario de oficina: ni de madrugada ni de noche. */
-const DESDE_HORA = 8;
-const HASTA_HORA = 18;
-const CADA_MS = 30 * 60_000;
+export const DESDE_HORA = 8;
+export const HASTA_HORA = 18;
+export const CADA_MS = 30 * 60_000;
 
 /**
  * Programa la evaluación dentro de la propia API. No hace falta un worker ni

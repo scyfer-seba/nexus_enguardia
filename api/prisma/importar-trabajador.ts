@@ -155,11 +155,14 @@ async function main() {
       if (!APLICAR || faltaFecha || !nuevos.length) return { ...fila, accion: faltaFecha ? 'NO CARGADO (falta fecha)' : nuevos.length ? 'cargaría' : 'sin cambios' };
 
       if (!doc) {
-        const vence = fechas?.fechaVencimiento ? new Date(fechas.fechaVencimiento) : null;
+        const fecha = fechas?.fechaVencimiento ? new Date(fechas.fechaVencimiento) : null;
+        // Tipos de revisión (prevención): la fecha es de revisión, no vence ni programa correos.
+        const vence = tipo.esRevision ? null : fecha;
         doc = await tx.documento.create({
           data: {
             id: randomUUID(), tenantId, trabajadorId: trabajador.id, tipoDocumentoId: tipo.id, nombre,
             fechaEmision: fechas?.fechaEmision ? new Date(fechas.fechaEmision) : null, fechaVencimiento: vence,
+            fechaRevision: tipo.esRevision ? fecha : null,
             responsableId: admin.id, metadatos: { origen: 'carga-carpeta', ...(g.periodo ? { periodo: g.periodo } : {}) },
           },
         });

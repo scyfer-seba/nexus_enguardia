@@ -83,7 +83,7 @@ export class PrismaDocumentoRepositorio implements DocumentoRepositorio {
                i.nombre AS instalacion,
                u.nombre AS responsable,
                td.id AS td_id, td.clave, td.nombre AS td_nombre, td.categoria, td.critico,
-               dm.metadatos ->> 'periodo' AS periodo
+               dm.metadatos ->> 'periodo' AS periodo, dm."fechaRevision", td."esRevision"
           FROM v_documento_estado v
           JOIN documentos dm      ON dm.id = v.id
           JOIN trabajadores t     ON t.id = v."trabajadorId"
@@ -108,12 +108,13 @@ export class PrismaDocumentoRepositorio implements DocumentoRepositorio {
           diasRestantes: r.dias_restantes,
           fechaEmision: r.fechaEmision,
           fechaVencimiento: r.fechaVencimiento,
+          fechaRevision: r.fechaRevision ?? null,
           versionActual: r.versionActual,
           favorito: r.favorito,
           periodo: r.periodo ?? null,
           responsable: r.responsable,
           trabajador: { id: r.t_id, nombres: r.nombres, apellidos: r.apellidos, rut: r.rut, instalacion: r.instalacion },
-          tipo: { id: r.td_id, clave: r.clave, nombre: r.td_nombre, categoria: r.categoria, critico: r.critico },
+          tipo: { id: r.td_id, clave: r.clave, nombre: r.td_nombre, categoria: r.categoria, critico: r.critico, esRevision: r.esRevision ?? false },
         }),
       ),
       siguienteCursor: siguiente

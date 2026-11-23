@@ -82,7 +82,10 @@ export class CargarVersionUseCase {
       });
       // El trigger trg_sincronizar_version actualiza versionActual.
 
-      if (opciones.nuevoVencimiento) {
+      if (opciones.nuevoVencimiento && doc.tipo.esRevision) {
+        // Prevención: la fecha nueva es de revisión; no vence ni programa correos.
+        await tx.documento.update({ where: { id: documentoId }, data: { fechaRevision: opciones.nuevoVencimiento } });
+      } else if (opciones.nuevoVencimiento) {
         await tx.documento.update({
           where: { id: documentoId },
           data: { fechaVencimiento: opciones.nuevoVencimiento },
