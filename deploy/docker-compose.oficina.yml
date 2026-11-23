@@ -91,24 +91,6 @@ services:
       postgres: { condition: service_healthy }
       minio: { condition: service_started }
 
-  worker:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile.api
-    container_name: eg-worker
-    restart: unless-stopped
-    command: ['node', 'dist/src/worker.js']
-    env_file: [.env.oficina]
-    environment:
-      DATABASE_URL: postgresql://enguardia_app:${APP_PASSWORD}@postgres:5432/enguardia?schema=public
-      DIRECT_URL: postgresql://eg_owner:${POSTGRES_PASSWORD}@postgres:5432/enguardia?schema=public
-      S3_ENDPOINT: http://minio:9000
-      S3_ENDPOINT_PUBLICO: http://${IP_SERVIDOR}:9000
-      AWS_ACCESS_KEY_ID: ${S3_USUARIO}
-      AWS_SECRET_ACCESS_KEY: ${S3_CLAVE}
-    depends_on:
-      postgres: { condition: service_healthy }
-
   web:
     build:
       context: ..

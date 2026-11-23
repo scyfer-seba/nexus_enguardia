@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../common/tenant/prisma.service';
-import { PREFIJO_TIPO } from '../../../../packages/domain/sgi.schema';
 import { contextoActual } from '../../../common/tenant/contexto';
 import { DocumentoSgi } from '../domain/documento-sgi';
 import type { DocumentoSgiRepositorio, FilaDocumentoSgi } from '../domain/puertos';

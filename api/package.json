@@ -22,7 +22,6 @@
     "usuario": "tsx prisma/usuario.ts",
     "db:studio": "prisma studio",
     "start:dev": "nest start --watch",
-    "start:worker": "nest start --watch --entryFile src/worker",
     "build": "nest build",
     "test": "vitest run"
   },
@@ -36,7 +35,6 @@
     "@prisma/client": "^5.22.0",
     "adm-zip": "^0.6.1",
     "archiver": "^7.0.1",
-    "bullmq": "^5.13.0",
     "cookie-parser": "^1.4.7",
     "exceljs": "^4.4.0",
     "helmet": "^8.0.0",

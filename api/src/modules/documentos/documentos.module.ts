@@ -10,7 +10,6 @@ import { ExportarZipUseCase } from './application/exportar-zip.use-case';
 import { PrismaDocumentoRepositorio } from './infrastructure/prisma-documento.repository';
 import { S3StorageAdapter } from './infrastructure/s3-storage.adapter';
 import { DOCUMENTO_REPO, STORAGE, BUS } from './domain/puertos';
-import { BusEventosRedis } from '../../common/eventos/bus-eventos.redis';
 import { BusEventosMemoria } from '../../common/eventos/bus-eventos.memoria';
 import { VerificarCargaUseCase } from './application/verificar-carga.use-case';
 import { PrismaService } from '../../common/tenant/prisma.service';
@@ -34,14 +33,7 @@ import { PrismaService } from '../../common/tenant/prisma.service';
     VerificarCargaUseCase,
     { provide: DOCUMENTO_REPO, useClass: PrismaDocumentoRepositorio },
     { provide: STORAGE, useClass: S3StorageAdapter },
-    {
-      // Con REDIS_URL se publica en la cola; sin ella, el adaptador en memoria
-      // deja constancia en el registro. Ningún flujo depende del consumidor,
-      // así que la aplicación funciona igual y se ahorra un servicio entero
-      // en despliegues pequeños.
-      provide: BUS,
-      useClass: process.env.REDIS_URL ? BusEventosRedis : BusEventosMemoria,
-    },
+    { provide: BUS, useClass: BusEventosMemoria },
   ],
   exports: [ListarDocumentosUseCase],
 })

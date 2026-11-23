@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { BUS, DOCUMENTO_REPO, STORAGE, type BusEventos, type DocumentoRepositorio, type AlmacenArchivos } from '../domain/puertos';
+import { BUS, STORAGE, type BusEventos, type AlmacenArchivos } from '../domain/puertos';
 import { PrismaService } from '../../../common/tenant/prisma.service';
 import { contextoActual } from '../../../common/tenant/contexto';
 import { TAMANO_MAXIMO_BYTES, TAMANO_MAXIMO_LEGIBLE } from '../../../../packages/domain/documentos.schema';
@@ -15,7 +15,6 @@ import { TAMANO_MAXIMO_BYTES, TAMANO_MAXIMO_LEGIBLE } from '../../../../packages
 export class CargarVersionUseCase {
   constructor(
     private readonly prisma: PrismaService,
-    @Inject(DOCUMENTO_REPO) private readonly repo: DocumentoRepositorio,
     @Inject(STORAGE) private readonly storage: AlmacenArchivos,
     @Inject(BUS) private readonly bus: BusEventos,
   ) {}

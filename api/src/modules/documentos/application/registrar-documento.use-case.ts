@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { Documento } from '../domain/documento';
-import { BUS, DOCUMENTO_REPO, STORAGE, type BusEventos, type DocumentoRepositorio, type AlmacenArchivos } from '../domain/puertos';
+import { BUS, STORAGE, type BusEventos, type AlmacenArchivos } from '../domain/puertos';
 import { PrismaService } from '../../../common/tenant/prisma.service';
 import { contextoActual } from '../../../common/tenant/contexto';
 import { MIME_PERMITIDOS, TAMANO_MAXIMO_BYTES, TAMANO_MAXIMO_LEGIBLE, type CrearDocumentoDTO } from '../../../../packages/domain/documentos.schema';
@@ -28,7 +28,6 @@ const sumarMeses = (d: Date | string, n: number) => { const x = new Date(d); x.s
 export class RegistrarDocumentoUseCase {
   constructor(
     private readonly prisma: PrismaService,
-    @Inject(DOCUMENTO_REPO) private readonly repo: DocumentoRepositorio,
     @Inject(STORAGE) private readonly storage: AlmacenArchivos,
     @Inject(BUS) private readonly bus: BusEventos,
   ) {}
