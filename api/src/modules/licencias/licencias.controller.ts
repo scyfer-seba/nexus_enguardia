@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -50,7 +50,7 @@ export class LicenciasController {
       tx.$queryRaw<any[]>`
         SELECT l.id, l.folio, l."fechaEmision", l."fechaInicio", l.dias, l."fechaTermino", l."fechaAviso", l."avisoEstado", l."avisadoAt",
                l."documentoId", t.id AS "trabajadorId", t.nombres || ' ' || t.apellidos AS trabajador, t.rut, i.nombre AS instalacion,
-               u.nombre AS "avisarA", u.email AS "avisarAEmail"
+               l."avisarAId", u.nombre AS "avisarA", u.email AS "avisarAEmail"
           FROM licencias_medicas l JOIN trabajadores t ON t.id = l."trabajadorId"
           LEFT JOIN instalaciones i ON i.id = t."instalacionId" LEFT JOIN usuarios u ON u.id = l."avisarAId"
          WHERE l."deletedAt" IS NULL ORDER BY l."fechaTermino" DESC LIMIT 1000`,
@@ -119,6 +119,19 @@ export class LicenciasController {
     });
     await this.avisos.sincronizarEstados(tenantId); // pasa a «Licencia médica» si está en curso
     return r;
+  }
+
+  /** Cambia a quién llega el aviso. Si ya se envió, no se reenvía. */
+  @Patch(':id')
+  @Requiere(PERMISOS.DOC_SENSIBLE)
+  async cambiarAviso(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(z.object({ avisarAId: z.string().uuid() }))) dto: { avisarAId: string }) {
+    await this.prisma.enTenant(async (tx) => {
+      if (!(await tx.usuario.count({ where: { id: dto.avisarAId, activo: true, deletedAt: null } })))
+        throw new BadRequestException({ code: 'usuario_invalido', detail: 'Elige un usuario activo para el aviso.' });
+      const n = await tx.licenciaMedica.updateMany({ where: { id, deletedAt: null }, data: { avisarAId: dto.avisarAId } });
+      if (!n.count) throw new NotFoundException({ code: 'no_existe', detail: 'La licencia no existe.' });
+    });
+    return { ok: true };
   }
 
   @Get(':id/descargar')

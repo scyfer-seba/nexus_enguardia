@@ -136,6 +136,7 @@ export const api = {
   leerLicencia: (nombre, base64) => pedir('/v1/licencias/leer', { method: 'POST', body: JSON.stringify({ nombre, base64 }) }),
   crearLicencia: (datos) => pedir('/v1/licencias', { method: 'POST', body: JSON.stringify(datos) }),
   descargarLicencia: (id) => pedir('/v1/licencias/' + id + '/descargar'),
+  cambiarAvisoLicencia: (id, avisarAId) => pedir('/v1/licencias/' + id, { method: 'PATCH', body: JSON.stringify({ avisarAId }) }),
   eliminarLicencia: (id) => pedir('/v1/licencias/' + id, { method: 'DELETE' }),
   crearTrabajador: (datos) => pedir('/v1/personal', { method: 'POST', body: JSON.stringify(datos) }),
   editarTrabajador: (id, datos) =>

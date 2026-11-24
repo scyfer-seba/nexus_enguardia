@@ -56,6 +56,10 @@ export default function Licencias({ aviso }) {
     try { await api.eliminarLicencia(l.id); cargar(); } catch (e) { aviso(e.detail ?? e.message); }
   }
 
+  async function cambiarAviso(l, avisarAId) {
+    try { await api.cambiarAvisoLicencia(l.id, avisarAId); aviso("Destinatario del aviso actualizado"); cargar(); } catch (e) { aviso(e.detail ?? e.message); }
+  }
+
   async function abrir(l) {
     try { const { url } = await api.descargarLicencia(l.id); window.open(url, "_blank", "noopener"); } catch (e) { aviso(e.detail ?? e.message); }
   }
@@ -125,7 +129,10 @@ export default function Licencias({ aviso }) {
                   <td className="mono" style={{ fontSize: 12 }}><b>{fmtFecha(l.fechaTermino + "T12:00")}</b>{l.fechaTermino >= hoy() && <div className="sub" style={{ fontSize: 11 }}>en curso</div>}</td>
                   <td style={{ fontSize: 12 }}><span className={`badge ${ESTADO[l.avisoEstado]?.cls ?? "b-perm"}`}>{ESTADO[l.avisoEstado]?.t ?? l.avisoEstado}</span>
                     <div className="sub mono" style={{ fontSize: 11 }}>{fmtFecha(l.fechaAviso + "T12:00")}</div></td>
-                  <td style={{ fontSize: 12 }}>{l.avisarA ?? "—"}</td>
+                  <td style={{ fontSize: 12 }}>{l.avisoEstado === "PENDIENTE"
+                    ? <select className="input" style={{ fontSize: 12, padding: "3px 6px" }} value={l.avisarAId} onChange={(e) => cambiarAviso(l, e.target.value)}>
+                        {(r?.usuarios ?? []).map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}</select>
+                    : (l.avisarA ?? "—")}</td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     {l.documentoId && <button className="btn btn--sm" onClick={() => abrir(l)}>PDF</button>}{" "}
                     <button className="btn btn--sm" onClick={() => eliminar(l)}>Eliminar</button></td>
