@@ -43,6 +43,6 @@ import { PrismaService } from '../../common/tenant/prisma.service';
       },
     },
   ],
-  exports: [EvaluarVencimientosUseCase, CORREO],
+  exports: [EvaluarVencimientosUseCase, AvisarLicenciasUseCase, CORREO],
 })
 export class AlertasModule {}

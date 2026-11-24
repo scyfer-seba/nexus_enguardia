@@ -46,7 +46,10 @@ export class ProgramadorAlertas implements OnModuleInit, OnModuleDestroy {
   private async generarExigencias() {
     try {
       const tenants = await this.prisma.tenant.findMany({ where: { activo: true }, select: { id: true } });
-      for (const t of tenants) await this.exigencias.ejecutar(t.id);
+      for (const t of tenants) {
+        await this.exigencias.ejecutar(t.id);
+        await this.licencias.sincronizarEstados(t.id);
+      }
     } catch (e: any) {
       this.log.error(`Falló la generación de exigencias por período: ${e?.message ?? e}`);
     }

@@ -80,7 +80,7 @@ export class PanelController {
                GROUP BY clave
             ) req
            WHERE t."deletedAt" IS NULL
-             AND t.estado = 'ACTIVO'
+             AND t.estado IN ('ACTIVO', 'LICENCIA')
              AND NOT EXISTS (
                SELECT 1 FROM documentos d
                  JOIN tipos_documento td ON td.id = d."tipoDocumentoId"
@@ -167,7 +167,7 @@ export class PanelController {
           SELECT t.id, t.rut, t.nombres, t.apellidos, t.estado::text AS estado, i.nombre AS instalacion,
                  td.nombre AS tipo, td.categoria, d.nombre, d."fechaVencimiento"
             FROM documentos d
-            JOIN trabajadores t ON t.id = d."trabajadorId" AND t."deletedAt" IS NULL AND t.estado = 'ACTIVO'
+            JOIN trabajadores t ON t.id = d."trabajadorId" AND t."deletedAt" IS NULL AND t.estado IN ('ACTIVO', 'LICENCIA')
             JOIN tipos_documento td ON td.id = d."tipoDocumentoId" AND NOT td.periodico
             LEFT JOIN instalaciones i ON i.id = t."instalacionId"
            WHERE d."deletedAt" IS NULL

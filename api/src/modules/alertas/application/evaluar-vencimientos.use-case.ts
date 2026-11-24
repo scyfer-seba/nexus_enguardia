@@ -84,7 +84,7 @@ export class EvaluarVencimientosUseCase {
       (await this.prisma.enTenant(
         (tx) => tx.$queryRaw<{ id: string }[]>`
           SELECT t.id FROM trabajadores t
-           WHERE t.estado <> 'ACTIVO'
+           WHERE t.estado NOT IN ('ACTIVO', 'LICENCIA')
               OR t."fechaTermino" < ${hoy}::date
               OR EXISTS (SELECT 1 FROM documentos d JOIN tipos_documento td ON td.id = d."tipoDocumentoId"
                           WHERE d."trabajadorId" = t.id AND d."deletedAt" IS NULL AND td.clave = 'contrato'

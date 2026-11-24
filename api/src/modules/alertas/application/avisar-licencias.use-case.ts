@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../common/tenant/prisma.service';
 import { CORREO, type EnvioCorreo } from '../domain/puertos';
 
@@ -31,6 +32,23 @@ export class AvisarLicenciasUseCase {
   private readonly log = new Logger(AvisarLicenciasUseCase.name);
 
   constructor(private readonly prisma: PrismaService, @Inject(CORREO) private readonly correo: EnvioCorreo) {}
+
+  /**
+   * Estado «Licencia médica» automático: ACTIVO → LICENCIA mientras haya una licencia en curso y
+   * LICENCIA → ACTIVO cuando termina. Solo vuelve a ACTIVO a quien tenga licencias registradas aquí
+   * (no toca un estado puesto a mano antes del módulo) y nunca toca finiquitados ni suspendidos.
+   */
+  async sincronizarEstados(tenantId: string, hoy = new Date()) {
+    const dia = diaChile(hoy);
+    return this.prisma.enTenant(async (tx) => {
+      const enCurso = Prisma.sql`EXISTS (SELECT 1 FROM licencias_medicas l WHERE l."trabajadorId" = t.id AND l."deletedAt" IS NULL
+                                   AND l."fechaInicio" <= ${dia}::date AND l."fechaTermino" >= ${dia}::date)`;
+      const a = await tx.$executeRaw`UPDATE trabajadores t SET estado = 'LICENCIA' WHERE t."deletedAt" IS NULL AND t.estado = 'ACTIVO' AND ${enCurso}`;
+      const b = await tx.$executeRaw`UPDATE trabajadores t SET estado = 'ACTIVO' WHERE t.estado = 'LICENCIA' AND NOT ${enCurso}
+                                       AND EXISTS (SELECT 1 FROM licencias_medicas l WHERE l."trabajadorId" = t.id)`;
+      return { aLicencia: a, aActivo: b };
+    }, tenantId);
+  }
 
   async ejecutar(tenantId: string, hoy = new Date()) {
     const dia = diaChile(hoy);

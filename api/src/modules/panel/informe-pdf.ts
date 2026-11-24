@@ -76,7 +76,7 @@ export async function construirInformePdf(d: DatosInforme): Promise<Uint8Array> 
     espacio(46 + 14 * Math.min(t.items.length, 3));
     page.drawRectangle({ x: M, y: y - 6, width: A4.w - 2 * M, height: 20, color: TINTA });
     T(corta(`${t.nombre}`, fb, 9.5, 300), M + 8, y, 9.5, fb, rgb(1, 1, 1));
-    const der = `${rutFmt(t.rut)} · ${t.instalacion ?? 'Sin instalación'}${t.estado !== 'ACTIVO' ? ' · Desvinculado' : ''}`;
+    const der = `${rutFmt(t.rut)} · ${t.instalacion ?? 'Sin instalación'}${t.estado === 'LICENCIA' ? ' · Con licencia médica' : t.estado !== 'ACTIVO' ? ' · Desvinculado' : ''}`;
     T(corta(der, f, 8, 230), A4.w - M - 8 - Math.min(f.widthOfTextAtSize(limpiar(der), 8), 230), y, 8, f, rgb(1, 1, 1));
     y -= 20;
     for (const it of t.items) {

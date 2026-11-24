@@ -1930,7 +1930,7 @@ function Personal({ verFicha, aviso, recargar }) {
                         </span>
                       </div>
                     </td>
-                    <td><span className={`badge ${t.estado === "Activo" ? "b-activo" : t.estado === "Finiquitado" ? "b-ok" : "b-vencido"}`}>{t.estado}</span></td>
+                    <td><span className={`badge ${t.estado === "Activo" ? "b-activo" : t.estado === "Finiquitado" ? "b-ok" : t.estado === "Licencia médica" ? "b-pronto" : "b-vencido"}`}>{t.estado}</span></td>
                     <td><ChevronRight size={15} className="rowgo" /></td>
                   </tr>
                 );
@@ -2024,7 +2024,7 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
           <div className="ficha-h__id">
             <h1 className="ficha-h__nombre">{t.nombres} {t.apellidos}</h1>
             <div className="ficha-h__insignias">
-              <span className={`badge ${t.estado === "Activo" ? "b-activo" : t.estado === "Finiquitado" ? "b-ok" : "b-vencido"}`}>{t.estado}</span>
+              <span className={`badge ${t.estado === "Activo" ? "b-activo" : t.estado === "Finiquitado" ? "b-ok" : t.estado === "Licencia médica" ? "b-pronto" : "b-vencido"}`}>{t.estado}</span>
               {r.malos > 0 && <span className="badge b-vencido"><AlertTriangle size={12} /> {r.malos} documento(s) vencido(s)</span>}
               {r.proximos > 0 && <span className="badge b-pronto">{r.proximos} por vencer</span>}
             </div>

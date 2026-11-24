@@ -58,7 +58,7 @@ export class GenerarExigenciasPeriodoUseCase {
           CROSS JOIN tipos_documento td
          WHERE t."deletedAt" IS NULL AND t."fechaIngreso" <= ${pedir.finDePeriodo}::date
            -- Activos, y desvinculados solo si trabajaron en ese período (término dentro o después de él).
-           AND (t.estado = 'ACTIVO' OR (t.estado = 'FINIQUITADO' AND t."fechaTermino" IS NOT NULL))
+           AND (t.estado IN ('ACTIVO', 'LICENCIA') OR (t.estado = 'FINIQUITADO' AND t."fechaTermino" IS NOT NULL))
            AND (t."fechaTermino" IS NULL OR t."fechaTermino" >= date_trunc('month', ${pedir.finDePeriodo}::date))
            AND td.periodico AND td.activo
         ON CONFLICT DO NOTHING`;

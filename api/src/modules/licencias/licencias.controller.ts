@@ -13,6 +13,7 @@ import { PERMISOS } from '../../../packages/domain/documentos.schema';
 import { diaAvisoLicencia, terminoLicencia } from '../../../packages/domain/feriados';
 import { ZodPipe } from '../documentos/interface/zod.pipe';
 import { S3StorageAdapter } from '../documentos/infrastructure/s3-storage.adapter';
+import { AvisarLicenciasUseCase } from '../alertas/application/avisar-licencias.use-case';
 
 const ejecutar = promisify(execFile);
 const LECTOR = path.join(path.resolve(__dirname, '../../../..'), 'tools', 'leer-licencia.py'); // dist/src/modules/licencias → api/
@@ -40,7 +41,7 @@ const pdfDe = (dto: { base64: string; nombre: string }) => {
 @Controller('v1/licencias')
 @UseGuards(PermisosGuard)
 export class LicenciasController {
-  constructor(private readonly prisma: PrismaService, private readonly s3: S3StorageAdapter) {}
+  constructor(private readonly prisma: PrismaService, private readonly s3: S3StorageAdapter, private readonly avisos: AvisarLicenciasUseCase) {}
 
   @Get()
   @Requiere(PERMISOS.DOC_SENSIBLE)
@@ -93,7 +94,7 @@ export class LicenciasController {
     const hash = createHash('sha256').update(buf).digest('hex');
     const folio = dto.folio?.trim() || null;
 
-    return this.prisma.enTenant(async (tx) => {
+    const r = await this.prisma.enTenant(async (tx) => {
       const [w, avisar, tipo] = await Promise.all([
         tx.trabajador.findFirst({ where: { id: dto.trabajadorId, deletedAt: null } }),
         tx.usuario.findFirst({ where: { id: dto.avisarAId, activo: true, deletedAt: null } }),
@@ -116,6 +117,8 @@ export class LicenciasController {
         fechaInicio: d(dto.inicio), dias: dto.dias, fechaTermino: d(termino), avisarAId: avisar.id, fechaAviso: d(aviso), creadoPorId: usuarioId } });
       return { id: l.id, termino, aviso };
     });
+    await this.avisos.sincronizarEstados(tenantId); // pasa a «Licencia médica» si está en curso
+    return r;
   }
 
   @Get(':id/descargar')
@@ -139,6 +142,7 @@ export class LicenciasController {
       await tx.licenciaMedica.update({ where: { id }, data: { deletedAt: ahora, avisoEstado: l.avisoEstado === 'PENDIENTE' ? 'DESCARTADO' : l.avisoEstado } });
       if (l.documentoId) await tx.documento.update({ where: { id: l.documentoId }, data: { deletedAt: ahora } });
     });
+    await this.avisos.sincronizarEstados(contextoActual().tenantId);
     return { ok: true };
   }
 }
