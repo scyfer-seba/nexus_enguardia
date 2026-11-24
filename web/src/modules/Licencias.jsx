@@ -13,7 +13,8 @@ const ESTADO = {
 };
 const hoy = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
 const sumar = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const VACIO = { trabajadorId: "", folio: "", emision: "", inicio: "", dias: "", avisarAId: "" };
+const EXTERNO = "__externo__";
+const VACIO = { trabajadorId: "", nombreExt: "", rutExt: "", folio: "", emision: "", inicio: "", dias: "", avisarAId: "" };
 
 export default function Licencias({ aviso }) {
   const [r, setR] = useState(null);
@@ -37,14 +38,16 @@ export default function Licencias({ aviso }) {
       setArchivo({ file, base64 });
       const l = await api.leerLicencia(file.name, base64);
       setLectura(l);
-      setF((x) => ({ ...x, trabajadorId: l.trabajador?.id ?? "", folio: l.folio ?? "", emision: l.emision ?? "", inicio: l.inicio ?? "", dias: l.dias ? String(l.dias) : "" }));
+      setF((x) => ({ ...x, trabajadorId: l.trabajador?.id ?? (l.rut ? EXTERNO : ""), nombreExt: l.nombre ?? "", rutExt: l.rut ?? "", folio: l.folio ?? "", emision: l.emision ?? "", inicio: l.inicio ?? "", dias: l.dias ? String(l.dias) : "" }));
     } catch (e2) { aviso(e2.detail ?? e2.message); } finally { setOcupado(false); }
   }
 
   async function guardar() {
     setOcupado(true);
     try {
-      const x = await api.crearLicencia({ ...f, dias: Number(f.dias), nombre: archivo.file.name, base64: archivo.base64 });
+      const ext = f.trabajadorId === EXTERNO;
+      const { nombreExt, rutExt, ...resto } = f;
+      const x = await api.crearLicencia({ ...resto, trabajadorId: ext ? null : f.trabajadorId, externo: ext ? { nombre: nombreExt, rut: rutExt } : null, dias: Number(f.dias), nombre: archivo.file.name, base64: archivo.base64 });
       aviso(`Licencia registrada. Aviso el ${fmtFecha(x.aviso + "T12:00")} desde las 8:00.`);
       setArchivo(null); setLectura(null); setF((y) => ({ ...VACIO, avisarAId: y.avisarAId }));
       cargar();
@@ -52,7 +55,7 @@ export default function Licencias({ aviso }) {
   }
 
   async function eliminar(l) {
-    if (!confirm(`¿Eliminar la licencia de ${l.trabajador}${l.folio ? " (folio " + l.folio + ")" : ""}? También se quita el PDF de su ficha y el aviso.`)) return;
+    if (!confirm(`¿Eliminar la licencia de ${l.trabajador}${l.folio ? " (folio " + l.folio + ")" : ""}? También se quita el PDF y el aviso.`)) return;
     try { await api.eliminarLicencia(l.id); cargar(); } catch (e) { aviso(e.detail ?? e.message); }
   }
 
@@ -65,7 +68,7 @@ export default function Licencias({ aviso }) {
   }
 
   const termino = f.inicio && Number(f.dias) > 0 ? sumar(f.inicio, Number(f.dias) - 1) : null;
-  const listo = archivo && f.trabajadorId && f.emision && f.inicio && Number(f.dias) > 0 && f.avisarAId && !ocupado;
+  const listo = archivo && f.trabajadorId && (f.trabajadorId !== EXTERNO || (f.nombreExt.trim().length >= 3 && f.rutExt.trim())) && f.emision && f.inicio && Number(f.dias) > 0 && f.avisarAId && !ocupado;
   const trabajadores = useMemo(() => [...TRABAJADORES].sort((a, b) => `${a.apellidos}`.localeCompare(`${b.apellidos}`)), [r]);
   const filas = (r?.licencias ?? []).filter((l) => verTodas || l.fechaTermino >= sumar(hoy(), -30));
 
@@ -84,15 +87,20 @@ export default function Licencias({ aviso }) {
           </label>
           {lectura?.error && <div className="sub" style={{ color: "var(--red)", fontSize: 12.5 }}>{lectura.error}</div>}
           {lectura?.rut && !lectura.trabajador && <div className="sub" style={{ color: "var(--red)", fontSize: 12.5 }}>
-            El RUT {lectura.rut} de la licencia no corresponde a ningún trabajador. Elígelo a mano o créalo primero.</div>}
+            El RUT {lectura.rut} no está en Nexus: se registrará solo para el aviso (no se crea trabajador). Si sí es de la dotación, elígelo en la lista.</div>}
 
           {archivo && (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 10 }}>
               <label style={{ fontSize: 12, gridColumn: "span 2" }}>Trabajador
                 <select className="input" value={f.trabajadorId} onChange={set("trabajadorId")}>
                   <option value="">— Elegir —</option>
+                  <option value={EXTERNO}>Fuera de Nexus · solo para el aviso</option>
                   {trabajadores.map((t) => <option key={t.id} value={t.id}>{t.apellidos} {t.nombres} · {t.rut}</option>)}
                 </select></label>
+              {f.trabajadorId === EXTERNO && <>
+                <label style={{ fontSize: 12 }}>Nombre (fuera de Nexus)<input className="input" value={f.nombreExt} onChange={set("nombreExt")} /></label>
+                <label style={{ fontSize: 12 }}>RUT<input className="input" value={f.rutExt} onChange={set("rutExt")} placeholder="12345678-9" /></label>
+              </>}
               <label style={{ fontSize: 12 }}>Folio<input className="input" value={f.folio} onChange={set("folio")} /></label>
               <label style={{ fontSize: 12 }}>Fecha de emisión<input className="input" type="date" value={f.emision} onChange={set("emision")} /></label>
               <label style={{ fontSize: 12 }}>Inicio de reposo<input className="input" type="date" value={f.inicio} onChange={set("inicio")} /></label>
@@ -122,7 +130,7 @@ export default function Licencias({ aviso }) {
               {r && filas.length === 0 && <tr><td colSpan={8} className="sub">Sin licencias registradas.</td></tr>}
               {filas.map((l) => (
                 <tr key={l.id}>
-                  <td style={{ fontSize: 12.5 }}>{l.trabajador}<div className="sub" style={{ fontSize: 11 }}>{l.rut}{l.instalacion ? " · " + l.instalacion : ""}</div></td>
+                  <td style={{ fontSize: 12.5 }}>{l.trabajador}<div className="sub" style={{ fontSize: 11 }}>{l.rut}{l.instalacion ? " · " + l.instalacion : ""}{!l.trabajadorId && " · fuera de Nexus (solo aviso)"}</div></td>
                   <td className="mono" style={{ fontSize: 12 }}>{l.folio ?? "—"}</td>
                   <td className="mono" style={{ fontSize: 12 }}>{fmtFecha(l.fechaInicio + "T12:00")}</td>
                   <td className="mono" style={{ fontSize: 12 }}>{l.dias}</td>
@@ -134,7 +142,7 @@ export default function Licencias({ aviso }) {
                         {(r?.usuarios ?? []).map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}</select>
                     : (l.avisarA ?? "—")}</td>
                   <td style={{ whiteSpace: "nowrap" }}>
-                    {l.documentoId && <button className="btn btn--sm" onClick={() => abrir(l)}>PDF</button>}{" "}
+                    {l.tienePdf && <button className="btn btn--sm" onClick={() => abrir(l)}>PDF</button>}{" "}
                     <button className="btn btn--sm" onClick={() => eliminar(l)}>Eliminar</button></td>
                 </tr>
               ))}

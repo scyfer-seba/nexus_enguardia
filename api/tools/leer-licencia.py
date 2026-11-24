@@ -8,10 +8,24 @@ import json, re, sys, unicodedata
 from datetime import date, timedelta
 import pymupdf
 
-def plano(pdf):
+def texto(pdf):
     t = ''.join(p.get_text() for p in pymupdf.open(pdf))
-    t = unicodedata.normalize('NFD', t).encode('ascii', 'ignore').decode().upper()
-    return re.sub(r'\s+', '', t)
+    return unicodedata.normalize('NFD', t).encode('ascii', 'ignore').decode().upper()
+
+def plano(pdf):
+    return re.sub(r'\s+', '', texto(pdf))
+
+def nombre(pdf, s):
+    """Nombre del trabajador para licencias de personas fuera de Nexus (se puede corregir en pantalla)."""
+    a = re.search(r'IDENTIFICACIONDELTRABAJADOR([A-Z]+)APELLIDOPATERNO([A-Z]+)APELLIDOMATERNO([A-Z]+)NOMBRES', s)
+    if a: return f'{a[3]} {a[1]} {a[2]}'.title()  # formato FONASA: los nombres vienen pegados
+    lineas = [x.strip() for x in texto(pdf).splitlines()]
+    try:
+        i = lineas.index('A.1 IDENTIFICACION DEL TRABAJADOR')
+        pat, mat, nom = lineas[i + 1:i + 4]
+        return f'{nom} {pat} {mat}'.title()
+    except ValueError:
+        return None
 
 def leer(pdf):
     s = plano(pdf)
@@ -33,7 +47,7 @@ def leer(pdf):
         return {'error': 'No reconocí el formato de la licencia. Ingresa las fechas a mano.'}
     f = re.search(r'FOLIO:(\d{6,}-[\dK])', s) or re.search(r'LICENCIAMEDICAN\W?3(\d{6,}-[\dK])', s)
     termino = inicio + timedelta(days=dias - 1)
-    return {'rut': rut, 'folio': f[1] if f else None, 'emision': emision.isoformat(), 'inicio': inicio.isoformat(),
+    return {'rut': rut, 'nombre': nombre(pdf, s), 'folio': f[1] if f else None, 'emision': emision.isoformat(), 'inicio': inicio.isoformat(),
             'dias': dias, 'termino': termino.isoformat()}
 
 if __name__ == '__main__':

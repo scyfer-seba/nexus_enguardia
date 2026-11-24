@@ -55,9 +55,9 @@ export class AvisarLicenciasUseCase {
     const filas = await this.prisma.enTenant(
       (tx) => tx.$queryRaw<{ id: string; folio: string | null; fechaInicio: Date; fechaTermino: Date; dias: number; email: string | null;
         nombres: string; apellidos: string; rut: string; instalacion: string | null }[]>`
-        SELECT l.id, l.folio, l."fechaInicio", l."fechaTermino", l.dias, u.email, t.nombres, t.apellidos, t.rut, i.nombre AS instalacion
+        SELECT l.id, l.folio, l."fechaInicio", l."fechaTermino", l.dias, u.email, COALESCE(t.nombres, l.nombre) AS nombres, COALESCE(t.apellidos, '') AS apellidos, COALESCE(t.rut, l.rut) AS rut, i.nombre AS instalacion
           FROM licencias_medicas l
-          JOIN trabajadores t ON t.id = l."trabajadorId"
+          LEFT JOIN trabajadores t ON t.id = l."trabajadorId"
           LEFT JOIN instalaciones i ON i.id = t."instalacionId"
           LEFT JOIN usuarios u ON u.id = l."avisarAId" AND u.activo AND u."deletedAt" IS NULL
          WHERE l."deletedAt" IS NULL AND l."avisoEstado" = 'PENDIENTE' AND l."fechaAviso" <= ${dia}::date`,
@@ -70,7 +70,7 @@ export class AvisarLicenciasUseCase {
       if (l.fechaTermino.toISOString().slice(0, 10) < dia || !l.email) { await marcar('DESCARTADO'); continue; }
       try {
         await this.correo.enviarLicencia({
-          tenantId, para: [l.email], trabajador: `${l.nombres} ${l.apellidos}`, rut: l.rut, instalacion: l.instalacion,
+          tenantId, para: [l.email], trabajador: `${l.nombres} ${l.apellidos}`.trim(), rut: l.rut, instalacion: l.instalacion,
           folio: l.folio, inicio: l.fechaInicio, termino: l.fechaTermino, dias: l.dias,
           enlace: `${process.env.WEB_ORIGIN ?? ''}/#/licencias`,
         });

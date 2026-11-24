@@ -662,7 +662,11 @@ model CorreoEnviado {
 model LicenciaMedica {
   id           String    @id @default(uuid()) @db.Uuid
   tenantId     String    @db.Uuid
-  trabajadorId String    @db.Uuid
+  /// null = persona que no está en Nexus (solo aviso): entonces van rut, nombre y storageKey.
+  trabajadorId String?   @db.Uuid
+  rut          String?
+  nombre       String?
+  storageKey   String?
   documentoId  String?   @db.Uuid
   folio        String?
   fechaEmision DateTime  @db.Date
