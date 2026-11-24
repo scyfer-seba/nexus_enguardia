@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { PrismaService } from '../../../common/tenant/prisma.service';
 import { EvaluarVencimientosUseCase } from './evaluar-vencimientos.use-case';
 import { GenerarExigenciasPeriodoUseCase } from './generar-exigencias-periodo.use-case';
+import { AvisarLicenciasUseCase } from './avisar-licencias.use-case';
 
 /** Los avisos salen en horario de oficina: ni de madrugada ni de noche. */
 export const DESDE_HORA = 8;
@@ -28,6 +29,7 @@ export class ProgramadorAlertas implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly evaluar: EvaluarVencimientosUseCase,
     private readonly exigencias: GenerarExigenciasPeriodoUseCase,
+    private readonly licencias: AvisarLicenciasUseCase,
   ) {}
 
   onModuleInit() {
@@ -62,7 +64,10 @@ export class ProgramadorAlertas implements OnModuleInit, OnModuleDestroy {
     this.corriendo = true;
     try {
       const tenants = await this.prisma.tenant.findMany({ where: { activo: true }, select: { id: true } });
-      for (const t of tenants) await this.evaluar.ejecutar(t.id);
+      for (const t of tenants) {
+        await this.licencias.ejecutar(t.id); // independiente del interruptor de avisos de vencimiento
+        await this.evaluar.ejecutar(t.id);
+      }
     } catch (e: any) {
       this.log.error(`Falló la evaluación de alertas: ${e?.message ?? e}`);
     } finally {

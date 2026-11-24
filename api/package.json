@@ -10,6 +10,7 @@
     "db:sql:unica-vez": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/08-unica-vez.sql",
     "db:sql:doc-sensible": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/09-doc-sensible.sql",
     "db:sql:revision": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/10-revision-y-correos.sql",
+    "db:sql:licencias": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/11-licencias.sql",
     "db:sql:liquidaciones": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/03-liquidaciones.sql",
     "db:sql:periodos": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/05-periodos.sql",
     "db:reiniciar": "prisma migrate reset --force --skip-seed && npm run db:sql && npm run db:sql:modulos && npm run db:sql:liquidaciones && npm run db:sql:periodos && npm run db:sql:envios",

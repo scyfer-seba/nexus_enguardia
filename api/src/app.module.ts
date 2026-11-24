@@ -19,6 +19,7 @@ import { ReportesModule } from './modules/reportes/reportes.module';
 import { LiquidacionesModule } from './modules/liquidaciones/liquidaciones.module';
 import { EnviosModule } from './modules/envios/envios.module';
 import { ContratacionModule } from './modules/contratacion/contratacion.module';
+import { LicenciasModule } from './modules/licencias/licencias.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { ContratacionModule } from './modules/contratacion/contratacion.module';
     LiquidacionesModule,
     EnviosModule,
     ContratacionModule,
+    LicenciasModule,
     // RetencionModule: eliminado por completo (backend + permisos + tablas),
     // ver GUARDIA-CORE.md ronda 16 sep.
   ],

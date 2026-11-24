@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type { EnvioCorreo } from '../domain/puertos';
 import type { AvisoDocumento } from '../application/evaluar-vencimientos.use-case';
+import { asuntoLicencia, type AvisoLicencia } from '../application/avisar-licencias.use-case';
 import type { PrismaService } from '../../../common/tenant/prisma.service';
 
 /**
@@ -16,6 +17,11 @@ export class CorreoRegistrado implements EnvioCorreo {
     const asunto = `Documento por vencer: ${a.tipo} · ${a.trabajador}`;
     await this.conRegistro(a.tenantId, { tipo: a.prueba ? 'PRUEBA' : 'AVISO', para: a.para, asunto, documento: a.tipo, trabajador: a.trabajador, documentoId: a.documentoId ?? null },
       () => this.real.enviarAviso(a));
+  }
+
+  async enviarLicencia(a: AvisoLicencia): Promise<void> {
+    await this.conRegistro(a.tenantId, { tipo: 'LICENCIA', para: a.para, asunto: asuntoLicencia(a), documento: 'Licencia médica', trabajador: a.trabajador },
+      () => this.real.enviarLicencia(a));
   }
 
   async enviarPrueba(destinatarios: string[], tenantId?: string): Promise<void> {

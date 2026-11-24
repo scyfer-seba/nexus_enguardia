@@ -1,6 +1,7 @@
 import { Logger, Module } from '@nestjs/common';
 import { EvaluarVencimientosUseCase } from './application/evaluar-vencimientos.use-case';
 import { ProgramadorAlertas } from './application/programador-alertas';
+import { AvisarLicenciasUseCase } from './application/avisar-licencias.use-case';
 import { GenerarExigenciasPeriodoUseCase } from './application/generar-exigencias-periodo.use-case';
 import { CorreoConsola } from './infrastructure/correo.consola';
 import { CorreoSmtp } from './infrastructure/correo.smtp';
@@ -23,6 +24,7 @@ import { PrismaService } from '../../common/tenant/prisma.service';
     EvaluarVencimientosUseCase,
     GenerarExigenciasPeriodoUseCase,
     ProgramadorAlertas,
+    AvisarLicenciasUseCase,
     {
       provide: CORREO,
       inject: [PrismaService],

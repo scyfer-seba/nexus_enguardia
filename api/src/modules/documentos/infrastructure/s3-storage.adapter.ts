@@ -121,6 +121,11 @@ export class S3StorageAdapter implements AlmacenArchivos {
     }
   }
 
+  /** Subida desde el servidor (el PDF ya pasó por la API para leerlo, p. ej. licencias). */
+  async guardar(clave: string, cuerpo: Buffer, mime: string) {
+    await this.interno.send(new PutObjectCommand({ Bucket: this.bucket, Key: clave, Body: cuerpo, ContentType: mime }));
+  }
+
   /** Contenido en memoria. Solo lo usa la exportación en ZIP. */
   async leer(clave: string): Promise<Buffer> {
     const r = await this.interno.send(new GetObjectCommand({ Bucket: this.bucket, Key: clave }));

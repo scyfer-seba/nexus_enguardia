@@ -30,6 +30,7 @@ import SistemaGestion from "./modules/SistemaGestion.jsx";
 import Auditorias from "./modules/Auditorias.jsx";
 import Generador from "./modules/Generador.jsx";
 import Correos from "./modules/Correos.jsx";
+import Licencias from "./modules/Licencias.jsx";
 import Reportes from "./modules/Reportes.jsx";
 import Mensuales, { MensualesTrabajador, pendientesMensuales } from "./modules/Mensuales.jsx";
 import Liquidaciones from "./modules/Liquidaciones.jsx";
@@ -3115,6 +3116,7 @@ const construirNav = (vencidos, trabajadores) => [
     { id: "anexos", label: "Anexos", icon: Paperclip },
     { id: "finiquitos", label: "Finiquitos", icon: FileX2 },
     { id: "mensuales", label: "Documentos mensuales", icon: CalendarDays },
+    { id: "licencias", label: "Licencias médicas", icon: HeartPulse, permiso: "doc.sensible" },
     { id: "liquidaciones", label: "Liquidaciones", icon: FileCheck2, permiso: "liq.ver" },
     { id: "certificados", label: "Certificados", icon: BadgeCheck },
   ]},
@@ -3142,7 +3144,7 @@ const construirNav = (vencidos, trabajadores) => [
   .filter((g) => g.items.length);
 
 const TITULOS = {
-  envios: "Cargar información", panel: "Panel", alertas: "Alertas", control: "Control documental", personal: "Personal",
+  envios: "Cargar información", panel: "Panel", alertas: "Alertas", control: "Control documental", personal: "Personal", licencias: "Licencias médicas",
   contratos: "Contratos", anexos: "Anexos", finiquitos: "Finiquitos", liquidaciones: "Liquidaciones", mensuales: "Documentos mensuales",
   certificados: "Certificados", instalaciones: "Instalaciones", cargos: "Cargos",
   usuarios: "Usuarios", roles: "Roles y permisos", bitacora: "Bitácora", correos: "Correos", config: "Configuración",
@@ -3426,6 +3428,7 @@ export default function App() {
     auditorias: <Auditorias aviso={aviso} />,
     generador: <Generador aviso={aviso} />,
     correos: <Correos aviso={aviso} />,
+    licencias: <Licencias aviso={aviso} />,
     reportes: <Reportes aviso={aviso} />,
   };
 

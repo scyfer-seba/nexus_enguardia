@@ -11,7 +11,7 @@ const ESTADO = {
   ERROR: { t: "Error", cls: "b-vencido" },
   SIN_SMTP: { t: "Sin servidor (no salió)", cls: "b-perm" },
 };
-const TIPO = { AVISO: "Aviso de vencimiento", PRUEBA: "Prueba", MANUAL: "Manual" };
+const TIPO = { AVISO: "Aviso de vencimiento", LICENCIA: "Término de licencia", PRUEBA: "Prueba", MANUAL: "Manual" };
 const fechaHora = (s) => new Date(s).toLocaleString("es-CL", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 function Ranking({ titulo, items, vacio }) {

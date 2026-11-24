@@ -657,3 +657,26 @@ model CorreoEnviado {
   @@index([tenantId, createdAt(sort: Desc)])
   @@map("correos_enviados")
 }
+
+/// Licencias médicas (módulo «Licencias»). Lo crea 11-licencias.sql. El PDF es el documento «licencia» (documentoId).
+model LicenciaMedica {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  trabajadorId String    @db.Uuid
+  documentoId  String?   @db.Uuid
+  folio        String?
+  fechaEmision DateTime  @db.Date
+  fechaInicio  DateTime  @db.Date
+  dias         Int
+  fechaTermino DateTime  @db.Date
+  avisarAId    String    @db.Uuid
+  /// Último día hábil antes del término (feriados.ts): ese día sale el correo, desde las 8:00.
+  fechaAviso   DateTime  @db.Date
+  avisoEstado  String    @default("PENDIENTE")
+  avisadoAt    DateTime? @db.Timestamptz
+  creadoPorId  String?   @db.Uuid
+  createdAt    DateTime  @default(now()) @db.Timestamptz
+  deletedAt    DateTime? @db.Timestamptz
+
+  @@map("licencias_medicas")
+}

@@ -3,6 +3,7 @@ import { createTransport, type Transporter } from 'nodemailer';
 import type SMTPPool from 'nodemailer/lib/smtp-pool';
 import type { EnvioCorreo } from '../domain/puertos';
 import type { AvisoDocumento } from '../application/evaluar-vencimientos.use-case';
+import { asuntoLicencia, type AvisoLicencia } from '../application/avisar-licencias.use-case';
 
 /**
  * Envío real por SMTP (Titan Mail, Google Workspace, SES, Resend…): se
@@ -29,6 +30,21 @@ export class CorreoSmtp implements EnvioCorreo, OnModuleDestroy {
     const dias = a.diasRestantes === 0 ? 'vence hoy' : a.diasRestantes === 1 ? 'vence mañana' : `vence en ${a.diasRestantes} días`;
     const asunto = `${a.prueba ? '[PRUEBA] ' : ''}Documento por vencer: ${a.tipo} · ${a.trabajador} (${dias})`;
     await this.enviar({ to: a.para, subject: asunto, text: avisoEnTexto(a, dias), html: avisoEnHtml(a, dias, asunto) }, `aviso de ${a.tipo} (${a.trabajador})`);
+  }
+
+  async enviarLicencia(a: AvisoLicencia): Promise<void> {
+    const asunto = asuntoLicencia(a);
+    const filas: [string, string][] = [['Trabajador', a.trabajador], ['RUT', a.rut], ['Instalación', a.instalacion ?? '—'], ['Folio', a.folio ?? '—'],
+      ['Reposo', `${a.dias} día(s), desde el ${fecha(a.inicio)}`], ['Último día de licencia', fecha(a.termino)]];
+    const cierre = 'Revisa si se reintegra, presenta otra licencia o hay que cubrir el turno.';
+    const texto = `${asunto}\n\n${filas.map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n${cierre}\n${a.enlace}`;
+    const celda = 'padding:9px 0;border-bottom:1px solid #F0F0F2;';
+    const tabla = filas.map(([k, v]) => `<tr><td style="${celda}color:#67676F;font-size:13px;width:170px;">${escapar(k)}</td><td style="${celda}font-size:14px;">${escapar(v)}</td></tr>`).join('');
+    const cuerpo = `<p style="margin:0 0 12px;font-size:15px;">La licencia médica de <b>${escapar(a.trabajador)}</b> termina el <b>${escapar(fecha(a.termino))}</b>.</p>
+<table style="width:100%;border-collapse:collapse;">${tabla}</table>
+<p style="margin:14px 0 0;font-size:13px;color:#67676F;">${cierre}</p>
+<p style="margin:14px 0 0;"><a href="${escapar(a.enlace)}" style="color:#C8102E;">Abrir licencias en la plataforma</a></p>`;
+    await this.enviar({ to: a.para, subject: asunto, text: texto, html: marco(asunto, cuerpo) }, `aviso de licencia (${a.trabajador})`);
   }
 
   async enviarPrueba(destinatarios: string[]): Promise<void> {
