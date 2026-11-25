@@ -95,6 +95,14 @@ app.use(
     changeOrigin: false,
     proxyTimeout: 60_000,
     timeout: 60_000,
+    // Subidas desde la web: llegan por el origen con que se abrió la app y traen el Host que se firmó
+    // (ver porEsteOrigen en datos.js). Sin esto, abrir por localhost u otra IP rompe la firma.
+    on: {
+      proxyReq: (proxyReq, req) => {
+        const h = req.headers['x-host-firmado'];
+        if (h) { proxyReq.setHeader('host', h); proxyReq.removeHeader('x-host-firmado'); }
+      },
+    },
   }),
 );
 

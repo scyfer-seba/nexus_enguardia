@@ -19,7 +19,7 @@ export class CargarVersionUseCase {
     @Inject(BUS) private readonly bus: BusEventos,
   ) {}
 
-  async ejecutar(documentoId: string, clave: string, opciones: { nuevoVencimiento?: Date; nota?: string }) {
+  async ejecutar(documentoId: string, clave: string, opciones: { nuevoVencimiento?: Date; nuevaEmision?: Date; nota?: string }) {
     const { tenantId, usuarioId } = contextoActual();
 
     // Se leen los metadatos reales del objeto en S3: el cliente podría mentir
@@ -80,6 +80,10 @@ export class CargarVersionUseCase {
         },
       });
       // El trigger trg_sincronizar_version actualiza versionActual.
+
+      if (opciones.nuevaEmision) await tx.documento.update({ where: { id: documentoId }, data: { fechaEmision: opciones.nuevaEmision } });
+      // Misma fecha que ya tenía: no se reprograman avisos (volverían a salir los ya enviados).
+      if (opciones.nuevoVencimiento && +opciones.nuevoVencimiento === +(doc.tipo.esRevision ? doc.fechaRevision ?? 0 : doc.fechaVencimiento ?? 0)) opciones.nuevoVencimiento = undefined;
 
       if (opciones.nuevoVencimiento && doc.tipo.esRevision) {
         // Prevención: la fecha nueva es de revisión; no vence ni programa correos.

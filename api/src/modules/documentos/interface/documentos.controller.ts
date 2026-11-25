@@ -140,10 +140,12 @@ export class DocumentosController {
   @Requiere(PERMISOS.DOC_SUBIR)
   async nuevaVersion(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { clave: string; nuevoVencimiento?: string; nota?: string },
+    @Body() body: { clave: string; nuevoVencimiento?: string; nuevaEmision?: string; nota?: string },
   ) {
+    const fecha = (s?: string) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s) : undefined);
     return this.cargarVersion.ejecutar(id, body.clave, {
-      nuevoVencimiento: body.nuevoVencimiento ? new Date(body.nuevoVencimiento) : undefined,
+      nuevoVencimiento: fecha(body.nuevoVencimiento),
+      nuevaEmision: fecha(body.nuevaEmision),
       nota: body.nota,
     });
   }

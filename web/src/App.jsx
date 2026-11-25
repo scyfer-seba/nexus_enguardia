@@ -1185,7 +1185,8 @@ function DocDrawer({ doc, cerrar, verFicha, aviso, recargar }) {
   const [error, setError] = useState(null);
   const [texto, setTexto] = useState("");
   const [ocupado, setOcupado] = useState(false);
-  const [renovando, setRenovando] = useState(false);
+  // Versión nueva: primero las fechas (precargadas con las actuales), después el archivo. null = cerrado.
+  const [nueva, setNueva] = useState(null);
   const archivoRef = useRef(null);
 
   /* FALLO ORIGINAL: el versionado se fabricaba en el cliente a partir del
@@ -1246,9 +1247,9 @@ function DocDrawer({ doc, cerrar, verFicha, aviso, recargar }) {
     if (rechazo) return aviso(rechazo);
     setOcupado(true);
     try {
-      const r = await subirVersion(doc.id, archivoNuevo, { nuevoVencimiento: renovando || undefined });
+      const r = await subirVersion(doc.id, archivoNuevo, { nuevoVencimiento: nueva?.vence || undefined, nuevaEmision: nueva?.emision || undefined });
       aviso(r.duplicado ? "Ese archivo ya estaba cargado: no se duplicó" : `Versión v${r.version} cargada`);
-      setRenovando(false);
+      setNueva(null);
       await cargar();
       await recargar();
     } catch (e) { aviso(e.message); }
@@ -1395,13 +1396,19 @@ function DocDrawer({ doc, cerrar, verFicha, aviso, recargar }) {
         </div>
 
         <div className="drawer-f" style={{ flexWrap: "wrap" }}>
-          {/* La renovación es una versión nueva con vencimiento corrido: el
-              archivo anterior no se toca nunca. */}
-          {renovando !== false && (
-            <div className="field" style={{ flex: "1 1 100%", marginBottom: 6 }}>
-              <label>Nuevo vencimiento</label>
-              <input className="input" type="date" value={renovando || ""}
-                onChange={(e) => setRenovando(e.target.value)} />
+          {/* La versión nueva nunca pisa el archivo anterior; con ella se corrigen emisión y vencimiento. */}
+          {nueva && (
+            <div className="grid" style={{ flex: "1 1 100%", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 6 }}>
+              <div className="field">
+                <label>Fecha de emisión</label>
+                <input className="input" type="date" value={nueva.emision} onChange={(e) => setNueva({ ...nueva, emision: e.target.value })} />
+              </div>
+              {(tp.vence || tp.esRevision) && (
+                <div className="field">
+                  <label>{tp.esRevision ? "Considerar revisión" : "Vencimiento"}</label>
+                  <input className="input" type="date" value={nueva.vence} onChange={(e) => setNueva({ ...nueva, vence: e.target.value })} />
+                </div>
+              )}
             </div>
           )}
           <input ref={archivoRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx" style={{ display: "none" }}
@@ -1413,14 +1420,11 @@ function DocDrawer({ doc, cerrar, verFicha, aviso, recargar }) {
             </button>
           )}
           <button className="btn" onClick={cerrar} disabled={ocupado}>Cerrar</button>
-          {puede("doc.subir") && (tp.vence || tp.esRevision) && (
-            <button className="btn" onClick={() => setRenovando(renovando === false ? (doc.vencimiento ?? doc.revision ?? "") : false)}>
-              <RotateCcw size={15} /> {renovando === false ? "Renovar" : "Cancelar renovación"}
-            </button>
-          )}
+          {puede("doc.subir") && nueva && <button className="btn" onClick={() => setNueva(null)} disabled={ocupado}>Cancelar</button>}
           {puede("doc.subir") && (
-            <button className="btn btn--red" onClick={() => archivoRef.current?.click()} disabled={ocupado}>
-              <Upload size={15} /> {ocupado ? "Subiendo…" : "Cargar versión nueva"}
+            <button className="btn btn--red" disabled={ocupado}
+              onClick={() => nueva ? archivoRef.current?.click() : setNueva({ emision: doc.emision ?? "", vence: doc.vencimiento ?? doc.revision ?? "" })}>
+              <Upload size={15} /> {ocupado ? "Subiendo…" : nueva ? "Elegir archivo y cargar" : "Cargar versión nueva"}
             </button>
           )}
         </div>
@@ -1759,6 +1763,9 @@ function Alertas({ verDoc, verFicha, aviso, recargar, ir }) {
                       {f.origen === "instalacion" && (
                         <span className="sub" style={{ fontSize: 11, marginLeft: 6 }}>lo pide la instalación</span>
                       )}
+                      {f.origen === "todos" && (
+                        <span className="sub" style={{ fontSize: 11, marginLeft: 6 }}>se pide a todo trabajador</span>
+                      )}
                       {f.origen === "desvinculacion" && (plazoCierreVencido(f)
                         ? <span className="badge b-vencido" style={{ fontSize: 11, marginLeft: 6 }}>plazo legal vencido ({PLAZO_CIERRE[f.falta]} días hábiles)</span>
                         : <span className="sub" style={{ fontSize: 11, marginLeft: 6 }}>por desvinculación</span>)}
@@ -1819,7 +1826,8 @@ function documentosSolicitados(t) {
   );
   // Desvinculado: lo único que se le exige es el cierre (los mensuales van en su propia tarjeta).
   const cierre = t.estado === "Finiquitado";
-  const claves = cierre ? new Set(["finiquito", "dictamen_1315"]) : new Set([...porCargo, ...porInstalacion]);
+  const aTodos = new Set(TIPOS_DOC.filter((td) => td.obligatorio).map((td) => td.clave)); // p. ej. la cédula (RRHH)
+  const claves = cierre ? new Set(["finiquito", "dictamen_1315"]) : new Set([...porCargo, ...porInstalacion, ...aTodos]);
   return [...claves]
     .map((clave) => {
       const td = TIPO[CLAVE_TIPO[clave]];
@@ -1827,7 +1835,7 @@ function documentosSolicitados(t) {
       const doc = DOCUMENTOS.find((d) => d.trabajadorId === t.id && d.tipoId === td.id);
       const origen = cierre ? "desvinculación" : porCargo.has(clave)
         ? (porInstalacion.has(clave) ? "cargo e instalación" : "cargo")
-        : "instalación";
+        : porInstalacion.has(clave) ? "instalación" : "todo trabajador";
       return { td, doc, origen };
     })
     .filter(Boolean)

@@ -42,8 +42,30 @@ def recortar(g):
     f = 2000 / max(g.size)
     return g.resize((round(g.width * f), round(g.height * f)), Image.LANCZOS) if f > 1 else g
 
+def bloques(g):
+    """Partes separadas por franjas blancas horizontales (p. ej. frente y reverso de cédula en una hoja):
+    Tesseract no analiza bien la hoja compuesta, pero sí cada parte."""
+    filas = [max(ImageOps.invert(g.crop((0, y, g.width, y + 1))).getextrema()[1], 0) > 60 for y in range(g.height)]
+    partes, ini, blanco = [], None, 0
+    for y, hay in enumerate(filas + [False] * 40):
+        if hay:
+            if ini is None: ini = y
+            blanco = 0
+        elif ini is not None:
+            blanco += 1
+            if blanco >= 40:
+                if y - blanco - ini > 100: partes.append(g.crop((0, ini, g.width, y - blanco + 1)))
+                ini = None
+    return partes
+
 def ocr(img):
-    g = recortar(ImageOps.grayscale(img))
+    g0 = recortar(ImageOps.grayscale(img))
+    partes = bloques(g0)
+    if len(partes) > 1:
+        return chr(10).join(ocr_una(recortar(p)) for p in partes)
+    return ocr_una(g0)
+
+def ocr_una(g):
     f = 3500 / max(g.size)  # A4 a 300 dpi (3508 px) sin reducir: achicar pierde títulos en escaneos pálidos
     if f < 1: g = g.resize((round(g.width * f), round(g.height * f)), Image.LANCZOS)
     t = tess(g, '--psm', '3', *IDIOMA)

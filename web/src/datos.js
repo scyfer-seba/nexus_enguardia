@@ -370,6 +370,7 @@ export async function cargarTodo() {
     vence: t.requiereVencimiento, venceOpcional: t.vencimientoOpcional ?? false, esRevision: t.esRevision ?? false, periodico: t.periodico ?? false, critico: t.critico, vigenciaMeses: t.vigenciaMeses ?? null,
     alerta: t.diasAlerta?.[0] ?? 30, diasAlerta: t.diasAlerta ?? [],
     instalacionesSolicitan: t.instalacionesSolicitan ?? [],
+    obligatorio: t.obligatorio ?? false,
   })));
   // Dos indices: por id (lo que traen los documentos) y por clave (lo que
   // usan las pantallas para decir "esto es la vista de contratos").
@@ -611,21 +612,33 @@ export async function subirDocumento({ archivo, trabajadorId, tipoDocumentoId, f
  * el numero de version: el archivo anterior nunca se sobrescribe. Si se pasa
  * `nuevoVencimiento`, la API descarta las alertas viejas y reprograma.
  */
-export async function subirVersion(documentoId, archivo, { nuevoVencimiento, nota } = {}) {
+export async function subirVersion(documentoId, archivo, { nuevoVencimiento, nuevaEmision, nota } = {}) {
   const subida = await api.subidaDeVersion(documentoId, archivo.type, archivo.size);
   await subirAlBucket(subida.url, archivo);
   return api.confirmarVersion(documentoId, {
     clave: subida.clave,
     nuevoVencimiento: nuevoVencimiento || undefined,
+    nuevaEmision: nuevaEmision || undefined,
     nota: nota || `Version ${subida.version} cargada desde la plataforma`,
   });
 }
 
+/**
+ * La URL firmada apunta a S3_ENDPOINT_PUBLICO (p. ej. http://192.168.1.10:8000). Si la app se abrió con otra
+ * dirección (localhost, otro nombre), subir ahí es otro origen y el navegador lo corta («Failed to fetch»).
+ * Se sube siempre por el origen actual y el proxy le devuelve a MinIO el Host firmado.
+ */
+const porEsteOrigen = (url) => {
+  const u = new URL(url);
+  return [location.origin + u.pathname + u.search, { 'X-Host-Firmado': u.host }];
+};
+
 async function subirAlBucket(url, archivo) {
-  const r = await fetch(url, {
+  const [destino, cab] = porEsteOrigen(url);
+  const r = await fetch(destino, {
     method: 'PUT',
     body: archivo,
-    headers: { 'Content-Type': archivo.type },
+    headers: { 'Content-Type': archivo.type, ...cab },
   });
   if (!r.ok) {
     throw new Error(`El archivo no se pudo subir al almacen (${r.status}). El registro quedo sin archivo.`);
@@ -641,8 +654,10 @@ export async function subirEnvio(archivo, destinatarioId, alProgreso) {
   const r = await pedir('/v1/envios', { method: 'POST', body: JSON.stringify({ nombre: archivo.name, mime: tipo, tamanoBytes: archivo.size, destinatarioId }) });
   await new Promise((ok, fallo) => {
     const x = new XMLHttpRequest();
-    x.open('PUT', r.subida.url);
+    const [destino, cab] = porEsteOrigen(r.subida.url);
+    x.open('PUT', destino);
     x.setRequestHeader('Content-Type', tipo);
+    x.setRequestHeader('X-Host-Firmado', cab['X-Host-Firmado']);
     x.upload.onprogress = (e) => e.lengthComputable && alProgreso(Math.round((e.loaded / e.total) * 100));
     x.onload = () => (x.status < 300 ? ok() : fallo(new Error(`El archivo no se pudo subir (${x.status}).`)));
     x.onerror = () => fallo(new Error('Se cortó la subida. Inténtalo de nuevo.'));

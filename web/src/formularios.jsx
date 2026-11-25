@@ -471,6 +471,7 @@ export function FormTipoDocumento({ tipo, cerrar, terminado }) {
     vigencia: vigenciaInicial,
     critico: tipo?.critico ?? false,
     periodico: tipo?.periodico ?? false,
+    obligatorio: tipo?.obligatorio ?? false,
     diasAlerta: tipo?.diasAlerta?.length ? tipo.diasAlerta : [60, 30, 15, 7, 1],
     instalacionesSolicitan: tipo?.instalacionesSolicitan ?? [],
   });
@@ -500,6 +501,7 @@ export function FormTipoDocumento({ tipo, cerrar, terminado }) {
       vencimientoOpcional: v.vigencia === "renovable",
       critico: v.critico,
       periodico: v.periodico,
+      obligatorio: v.obligatorio,
       diasAlerta: v.diasAlerta,
       instalacionesSolicitan: v.instalacionesSolicitan,
     };
@@ -546,6 +548,10 @@ export function FormTipoDocumento({ tipo, cerrar, terminado }) {
         <Campo label="Se pide cada mes" hint="Un documento por período (asistencia, liquidación, Previred). La plataforma lo exige a cada trabajador activo el primer día hábil del mes.">
           <button className={`sw ${v.periodico ? "on" : ""}`} aria-label="Se pide cada mes"
             onClick={() => set("periodico")(!v.periodico)}><i /></button>
+        </Campo>
+        <Campo label="Se pide a todo trabajador" hint="Además de lo que pidan su cargo e instalación (p. ej. la cédula de identidad).">
+          <button className={`sw ${v.obligatorio ? "on" : ""}`} aria-label="Se pide a todo trabajador"
+            onClick={() => set("obligatorio")(!v.obligatorio)}><i /></button>
         </Campo>
         <Campo label="Crítico" hint="Aparece primero en el digesto.">
           <button className={`sw ${v.critico ? "on" : ""}`} aria-label="Crítico"

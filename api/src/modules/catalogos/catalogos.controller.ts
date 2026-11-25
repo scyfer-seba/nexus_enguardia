@@ -42,7 +42,7 @@ export class CatalogosController {
           select: {
             id: true, clave: true, nombre: true, categoria: true,
             requiereVencimiento: true, vencimientoOpcional: true, periodico: true, critico: true, diasAlerta: true,
-            instalacionesSolicitan: true,
+            instalacionesSolicitan: true, obligatorio: true,
           },
         }),
         tx.usuario.findMany({

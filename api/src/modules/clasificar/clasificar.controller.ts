@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { PermisosGuard, Requiere } from '../../common/rbac/permisos.guard';
 import { PrismaService } from '../../common/tenant/prisma.service';
 import { PERMISOS } from '../../../packages/domain/documentos.schema';
-import { agrupar, claveDeArchivo, fechasSugeridas, norm, type Pagina } from '../../../packages/domain/clasificar';
+import { agrupar, claveDeArchivo, fechas, fechasSugeridas, norm, type Pagina } from '../../../packages/domain/clasificar';
 import { ZodPipe } from '../documentos/interface/zod.pipe';
 
 const ejecutar = promisify(execFile);
@@ -114,7 +114,12 @@ export class ClasificarController {
       const tipo = g.clave ? tipoDe.get(g.clave) ?? null : null;
 
       let { emision, vencimiento } = fechasSugeridas(g.texto, hoy);
-      if (g.clave === 'carnet' && cedula.ok) { vencimiento = cedula.vencimientoCedula ?? vencimiento; emision = null; }
+      if (g.clave === 'carnet') {
+        // La cédula trae «FECHA DE NACIMIENTO» antes que la emisión: se toma solo la fecha que sigue a «EMISIÓN».
+        const i = norm(g.texto).search(/EMISION/);
+        emision = i < 0 ? null : fechas(g.texto).find((f) => f.pos > i && f.pos - i < 80)?.iso ?? null;
+        if (cedula.ok) vencimiento = cedula.vencimientoCedula ?? vencimiento;
+      }
       if (tipo && !vencimiento && emision) {
         if (tipo.clave === 'os10') vencimiento = mas(emision, 36);
         else if (tipo.vigenciaMeses) vencimiento = mas(emision, tipo.vigenciaMeses);

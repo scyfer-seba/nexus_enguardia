@@ -76,6 +76,9 @@ export class PanelController {
                    WHERE td2.activo = true
                      AND t."instalacionId" IS NOT NULL
                      AND t."instalacionId"::text = ANY(td2."instalacionesSolicitan")
+                  UNION ALL
+                  -- Exigido a todo trabajador vigente (p. ej. la cédula, que pide RRHH).
+                  SELECT td3.clave, 'todos' AS origen FROM tipos_documento td3 WHERE td3.activo AND td3.obligatorio
                 ) u
                GROUP BY clave
             ) req

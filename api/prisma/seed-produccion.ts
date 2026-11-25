@@ -111,7 +111,7 @@ const TIPOS: [string, string, string, boolean, boolean, number[]][] = [
   ['anexo_vinculacion', 'Anexo de vinculación', 'RRHH', false, false, [15]],
   ['os10', 'Certificado Curso OS10', 'RRHH', true, true, [60, 30, 15]],
   ['contrato', 'Contrato de trabajo', 'RRHH', false, false, [30]],
-  ['carnet', 'Cédula de identidad o documento de identificación', 'RRHH', true, false, [30]],
+  ['carnet', 'Cédula de identidad', 'RRHH', true, false, [30]], // obligatorio para todos: sql/13-cedula-unica.sql
   ['iper', 'Difusión de Matriz IPER', 'Prevención de Riesgos', false, false, [15]],
   ['examenes', 'Exámenes Ocupacionales', 'Prevención de Riesgos', true, false, [30, 15]],
   ['minsal', 'Difusión informativos de Protocolo MINSAL', 'Prevención de Riesgos', false, false, [15]],
