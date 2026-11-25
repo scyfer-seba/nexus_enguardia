@@ -19,8 +19,10 @@ export const REGLAS: [string, RegExp[]][] = [
   ['anexo', [/ANEXO (DE|AL) CON/]],
   ['contrato', [/CONTRATO (DE TRABAJO|INDIVIDUAL)/, /EMPLEADOR/, /TRABAJADOR/]],
   ['os10', [/O\.?S\.? ?-? ?10\b|OS10/, /CURSO DE (FORMACION|PERFECCIONAMIENTO)|GUARDIA DE SEGURIDAD/, /APROBAD|CERTIFICA/]],
-  ['carnet', [/CEDULA DE IDENTIDAD|IDCHL|(<.*){8}/, /REPUBLICA DE CHILE|REGISTRO CIVIL/]],
+
   ['antecedentes', [/CERTIFICADO DE ANTECEDENTES/, /REGISTRO CIVIL/]],
+  // Después de antecedentes (también dice «Registro Civil»): ante empate gana el primero.
+  ['carnet', [/CEDULA DE|ID ?CHL|IN ?CHL|(<.*){8}/, /REPUBLICA DE CHILE|REGISTRO CIVIL/, /NACIONALIDAD|FECHA DE VENCIMIENTO|NACIO EN/]],
   ['licencia_conducir', [/LICENCIA DE (CONDUCTOR|CONDUCIR)/, /CLASE [ABCDE]/]],
   ['previred', [/PREVIRED/, /COTIZACIONES/]],
   ['liquidacion', [/LIQUIDACION DE (SUELDO|REMUNERACIONES)|SUELDO BASE/, /TOTAL (IMPONIBLE|HABERES)|LIQUIDO A PAGAR|ALCANCE LIQUIDO/]],
@@ -66,7 +68,8 @@ export function ruts(texto: string): string[] {
 }
 
 const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
-const FECHA = new RegExp(`(\\d{1,2})\\s*[/.-]\\s*(\\d{1,2})\\s*[/.-]\\s*(\\d{4}|\\d{2})\\b|(\\d{1,2})\\s+DE\\s+(${MESES.join('|')}|SETIEMBRE)\\s+(?:DE(?:L)?\\s+)?(\\d{4})`, 'g');
+// «5 de octubre de 2026», «13 MAYO 2029», «14 OCT 2025» (cédulas): mes completo o abreviado, «de» opcional.
+const FECHA = /(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{4}|\d{2})\b|(\d{1,2})\s+(?:DE\s+)?(ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC)[A-Z]*\.?\s+(?:DE(?:L)?\s+)?(\d{4})/g;
 
 /** Fechas del texto (AAAA-MM-DD) con su posición. Descarta las imposibles. */
 export function fechas(texto: string) {
@@ -74,7 +77,7 @@ export function fechas(texto: string) {
   for (const m of t.matchAll(FECHA)) {
     let d: number, mes: number, a: number;
     if (m[1]) { d = +m[1]; mes = +m[2]; a = +m[3]; if (a < 100) a += 2000; }
-    else { d = +m[4]; mes = m[5] === 'SETIEMBRE' ? 9 : MESES.indexOf(m[5]) + 1; a = +m[6]; }
+    else { d = +m[4]; mes = m[5] === 'SET' ? 9 : MESES.findIndex((x) => x.startsWith(m[5])) + 1; a = +m[6]; }
     if (mes < 1 || mes > 12 || d < 1 || d > 31 || a < 1950 || a > 2100) continue;
     out.push({ iso: `${a}-${String(mes).padStart(2, '0')}-${String(d).padStart(2, '0')}`, pos: m.index! });
   }

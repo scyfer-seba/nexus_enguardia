@@ -16,7 +16,8 @@ const fecha = (s) => (s ? fmtFecha(s + "T12:00") : "—");
 const propuesta = (d, archivo, i, total) => ({
   key: `${archivo.name}-${i}`,
   origen: archivo.name,
-  paginas: d.paginas, ocr: d.ocr, extracto: d.extracto, confianza: d.confianza, modulo: d.modulo,
+  paginas: d.paginas, ocr: d.ocr, mrz: d.mrz, extracto: d.extracto, confianza: d.confianza, modulo: d.modulo,
+  partida: !!d.parte, // viene de un escaneo con varios documentos: no se empareja como lado de cédula
   file: d.parte ? aArchivo(d.parte.base64, total > 1 ? archivo.name.replace(/\.pdf$/i, "") + ` (pág ${d.paginas[0]}-${d.paginas[1]}).pdf` : archivo.name, d.parte.mime) : archivo,
   candidatos: d.personas,
   tipoId: d.tipo?.id ?? "", tipoOriginal: d.tipo?.id ?? "", alternativas: d.alternativas,
@@ -39,15 +40,62 @@ export default function Cargar({ aviso, ir }) {
     const lista = [...archivos].filter((f) => /\.(pdf|jpe?g|png)$/i.test(f.name));
     if (lista.length < archivos.length) aviso("Solo se leen PDF, JPG o PNG; los demás se omitieron.");
     setCola((c) => [...c, ...lista.map((f) => f.name)]);
+    const lote = [];
     for (const f of lista) { // uno a la vez: el OCR ocupa el equipo
       try {
         const r = await api.clasificar(f.name, await leerBase64(f));
-        setItems((xs) => [...xs, ...r.documentos.map((d, i) => propuesta(d, f, i, r.documentos.length))]);
+        const nuevos = r.documentos.map((d, i) => propuesta(d, f, i, r.documentos.length));
+        lote.push(...nuevos);
+        setItems((xs) => [...xs, ...nuevos]);
         if (r.documentos.length > 1) aviso(`«${f.name}» traía ${r.documentos.length} documentos: se separaron.`);
       } catch (e) {
         aviso(`«${f.name}»: ${e.detail ?? e.message}`);
       } finally {
         setCola((c) => c.filter((n, i) => i !== c.indexOf(f.name)));
+      }
+    }
+    await unirCedulas(lote);
+  }
+
+  /**
+   * Frente y reverso subidos como dos archivos: se juntan en UNA página y quedan como una sola cédula.
+   * Se emparejan las de la misma persona y, si un lado no se reconoció (el frente suele fallar), con uno que sí.
+   */
+  async function unirCedulas(lote) {
+    const carnet = TIPOS_DOC.find((t) => t.clave === "carnet")?.id;
+    const lados = lote.filter((x) => x.tipoId === carnet && !x.partida);
+    const pares = [], usados = new Set();
+    const libre = (x) => !usados.has(x.key);
+    for (const a of lados) for (const b of lados) {
+      if (a === b || !libre(a) || !libre(b) || !a.personas[0] || a.personas[0] !== b.personas[0]) continue;
+      pares.push([a, b]); usados.add(a.key); usados.add(b.key);
+    }
+    const sinPersona = lados.filter((x) => libre(x) && !x.personas.length);
+    for (const a of lados.filter((x) => libre(x) && x.personas.length)) {
+      const b = sinPersona.find(libre);
+      if (!b) break;
+      pares.push([a, b]); usados.add(a.key); usados.add(b.key);
+    }
+    for (const [a, b] of pares) {
+      const [frente, reverso] = a.mrz && !b.mrz ? [b, a] : [a, b]; // el reverso trae las líneas «<<<» (MRZ)
+      const con = a.personas.length ? a : b;
+      try {
+        const r = await api.unirCedula(
+          { nombre: frente.file.name, base64: await leerBase64(frente.file) },
+          { nombre: reverso.file.name, base64: await leerBase64(reverso.file) });
+        const persona = con.candidatos.find((p) => p.id === con.personas[0]);
+        const unido = {
+          ...con, key: `${a.key}+${b.key}`, origen: `${frente.origen} + ${reverso.origen}`, paginas: [1, 1],
+          extracto: "Frente y reverso unidos en una sola página",
+          file: aArchivo(r.base64, `Cédula ${persona?.nombre ?? "identidad"}.pdf`, "application/pdf"),
+          vencimiento: reverso.vencimiento || frente.vencimiento,
+          accion: Object.fromEntries(con.candidatos.map((p) => [p.id, p.actual ? "reemplazar" : "nuevo"])),
+          candidatos: con.candidatos.map((p) => ({ ...p, actual: p.actual && { ...p.actual, mismoArchivo: false } })),
+        };
+        setItems((xs) => [...xs.filter((x) => x.key !== a.key && x.key !== b.key), unido]);
+        aviso("Frente y reverso de la cédula unidos en una página.");
+      } catch (e) {
+        aviso(`No se pudo unir la cédula: ${e.detail ?? e.message}. Quedan como dos documentos.`);
       }
     }
   }

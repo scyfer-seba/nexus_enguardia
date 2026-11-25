@@ -14,6 +14,7 @@ describe('clasificador de documentos', () => {
   it('sugiere fechas por etiqueta', () => {
     expect(fechasSugeridas('Fecha de emisión: 12/03/2025. Válido hasta 12-03-2028')).toEqual({ emision: '2025-03-12', vencimiento: '2028-03-12' });
     expect(fechasSugeridas('Talca, 5 de octubre de 2026', '2026-11-25').emision).toBe('2026-10-05');
+    expect(fechasSugeridas('FECHA DE EMISION 14 OCT 2025 FECHA DE VENCIMIENTO 13 MAYO 2029').vencimiento).toBe('2029-05-13');
   });
   it('separa un escaneo en documentos por tipo y persona', () => {
     const trab = (r: string) => ['11111111-1', '22222222-2'].includes(r);

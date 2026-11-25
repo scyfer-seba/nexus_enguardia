@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Post, UseGuards } from '@nestjs/
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -18,7 +18,10 @@ const ejecutar = promisify(execFile);
 // api/tools/: 4 niveles desde dist/src/modules/clasificar, 3 desde src/ (scripts con tsx).
 const OCR = [4, 3].map((n) => path.resolve(__dirname, '../'.repeat(n), 'tools', 'ocr-paginas.py')).find((p) => existsSync(p))!;
 const CEDULA = OCR.replace('ocr-paginas.py', 'leer-cedula.py');
+const UNIR = OCR.replace('ocr-paginas.py', 'unir-cedula.py');
 const MIME: Record<string, string> = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
+const lado = z.object({ base64: z.string().min(10).max(14_000_000), nombre: z.string().max(200) });
+const unirEsquema = z.object({ frente: lado, reverso: lado });
 const esquema = z.object({ base64: z.string().min(10).max(28_000_000), nombre: z.string().max(200) });
 const OS10_PRORROGA = '2027-05-28'; // extensión de la ley de seguridad privada: los que vencen antes quedan hasta esta fecha
 
@@ -105,6 +108,8 @@ export class ClasificarController {
       }
       const hash = createHash('sha256').update(parte).digest('hex');
       let personas = g.ruts.length ? g.ruts.map((r) => porRut.get(r)!).filter(Boolean) : porNombre(g.texto);
+      // Reverso de cédula sin RUT legible: el nombre viene en la MRZ («GONZALEZ<HIDALGO<<JAVIER»).
+      if (!personas.length && g.clave === 'carnet') personas = porNombre(g.texto.replace(/</g, ' '), false).slice(0, 3);
       if (!personas.length && grupos.length === 1) personas = porNombre(path.basename(dto.nombre).replace(/[_\-.]+/g, ' '), false).slice(0, 3);
       const tipo = g.clave ? tipoDe.get(g.clave) ?? null : null;
 
@@ -143,6 +148,7 @@ export class ClasificarController {
         emision, vencimiento,
         periodo: tipo?.periodico && emision ? emision.slice(0, 7) : null,
         modulo: tipo?.clave === 'licencia' ? 'licencias' : null,
+        mrz: /<{4,}/.test(g.texto), // reverso de cédula: al unir frente y reverso, va abajo
         ocr: lectura.paginas.slice(g.desde, g.hasta + 1).some((p) => p.ocr),
         extracto: g.texto.replace(/\s+/g, ' ').trim().slice(0, 240),
         // Archivo de esta parte cuando el escaneo traía varios documentos; si es uno solo, la pantalla usa el original.
@@ -151,5 +157,27 @@ export class ClasificarController {
       });
     }
     return { paginas: lectura.paginas.length, conOcr: lectura.paginas.filter((p) => p.ocr).length, documentos: salida };
+  }
+
+  /** Frente y reverso de una cédula (dos fotos o PDF) en UNA página PDF, para cargarla como un solo documento. */
+  @Post('unir-cedula')
+  @Requiere(PERMISOS.DOC_SUBIR)
+  async unirCedula(@Body(new ZodPipe(unirEsquema)) dto: z.infer<typeof unirEsquema>) {
+    const dir = await mkdtemp(path.join(tmpdir(), 'eg-ced-'));
+    try {
+      const rutas = [];
+      for (const [i, l] of [dto.frente, dto.reverso].entries()) {
+        const ext = path.extname(l.nombre).toLowerCase();
+        if (!MIME[ext]) throw new BadRequestException({ code: 'formato_no_admitido', detail: 'La cédula debe ser PDF, JPG o PNG.' });
+        const r = path.join(dir, `lado${i}${ext}`);
+        await writeFile(r, Buffer.from(l.base64, 'base64'));
+        rutas.push(r);
+      }
+      const salida = path.join(dir, 'cedula.pdf');
+      await ejecutar('python', ['-P', UNIR, rutas[0], rutas[1], salida], { timeout: 60_000 });
+      return { base64: (await readFile(salida)).toString('base64') };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 }

@@ -35,8 +35,15 @@ def puntos(t):
     # Palabras legibles + rellenos «<» de la zona MRZ (al revés se leen como «>»).
     return calidad(t) * len(t) + 3 * t.count('<')
 
+def recortar(g):
+    """Quita el borde blanco y agranda lo que queda: una cédula chica al medio de una hoja no se lee si no."""
+    caja = ImageOps.invert(g).point(lambda p: 255 if p > 40 else 0).getbbox()
+    if caja and (caja[2] - caja[0]) * (caja[3] - caja[1]) < 0.6 * g.width * g.height: g = g.crop(caja)
+    f = 2000 / max(g.size)
+    return g.resize((round(g.width * f), round(g.height * f)), Image.LANCZOS) if f > 1 else g
+
 def ocr(img):
-    g = ImageOps.grayscale(img)
+    g = recortar(ImageOps.grayscale(img))
     f = 3500 / max(g.size)  # A4 a 300 dpi (3508 px) sin reducir: achicar pierde títulos en escaneos pálidos
     if f < 1: g = g.resize((round(g.width * f), round(g.height * f)), Image.LANCZOS)
     t = tess(g, '--psm', '3', *IDIOMA)

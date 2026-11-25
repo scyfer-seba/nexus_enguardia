@@ -11,7 +11,17 @@ from PIL import Image, ImageOps
 
 TESS = os.environ.get('TESSERACT', r'C:\Program Files\Tesseract-OCR\tesseract.exe')
 
+def recortar(img):
+    """Sin el borde blanco: una cédula chica al medio de una hoja escaneada."""
+    caja = ImageOps.invert(ImageOps.grayscale(img).convert('L')).point(lambda p: 255 if p > 40 else 0).getbbox()
+    # Sin margen blanco agregado: con margen, Tesseract toma la tarjeta como una imagen y no lee su texto.
+    return img.crop(caja) if caja and (caja[2] - caja[0]) * (caja[3] - caja[1]) < 0.6 * img.width * img.height else img
+
 def imagenes(ruta):
+    for img in _imagenes(ruta):
+        yield recortar(img.convert('RGB'))
+
+def _imagenes(ruta):
     if ruta.lower().endswith('.pdf'):
         for p in pymupdf.open(ruta):
             yield Image.open(io.BytesIO(p.get_pixmap(dpi=300).tobytes('png')))
@@ -75,7 +85,11 @@ def intentos(g):
     """Del más probable al menos. Cada pasada tarda ~1 s; el umbral (blanco/negro) rescata fotos con brillo o sombra."""
     bn = lambda im, u: im.point(lambda p: 255 if p > u else 0)
     yield g, 6
+    yield g.rotate(180), 6  # foto al revés: muy común al escanear el reverso
     yield bn(g, 110), 6
+    if g.height > g.width:  # foto vertical: de lado
+        yield g.rotate(90, expand=True), 6
+        yield g.rotate(270, expand=True), 6
     yield bn(g, 140), 11
     yield g, 11
     for giro in (90, 270, 180):  # foto de lado o al revés
