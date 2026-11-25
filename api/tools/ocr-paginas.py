@@ -11,6 +11,9 @@ from PIL import Image, ImageOps
 
 TESS = os.environ.get('TESSERACT', r'C:\Program Files\Tesseract-OCR\tesseract.exe')
 MAX_PAGINAS = 60
+# Modelos propios (con español) junto al script; si no están, los de la instalación de Tesseract (solo inglés).
+_TD = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tessdata')
+IDIOMA = ['--tessdata-dir', _TD, '-l', 'spa+eng'] if os.path.exists(os.path.join(_TD, 'spa.traineddata')) else ['-l', 'eng']
 
 def tess(img, *args, timeout=40):
     with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as f:
@@ -36,12 +39,12 @@ def ocr(img):
     g = ImageOps.grayscale(img)
     f = 3500 / max(g.size)  # A4 a 300 dpi (3508 px) sin reducir: achicar pierde títulos en escaneos pálidos
     if f < 1: g = g.resize((round(g.width * f), round(g.height * f)), Image.LANCZOS)
-    t = tess(g, '--psm', '3', '-l', 'eng')
+    t = tess(g, '--psm', '3', *IDIOMA)
     if calidad(t) >= 0.45 and len(t.strip()) > 150: return t
     # OSD falla en fotos de cédula o escaneos pobres: se prueban los otros giros y se queda el más legible.
     mejor = t
     for r in (180, 90, 270):
-        t2 = tess(g.rotate(r, expand=True), '--psm', '3', '-l', 'eng')
+        t2 = tess(g.rotate(r, expand=True), '--psm', '3', *IDIOMA)
         if puntos(t2) > puntos(mejor): mejor = t2
     return mejor
 
