@@ -133,6 +133,7 @@ export const api = {
 
   correos: (dias = 30) => pedir('/v1/correos?dias=' + dias),
   licencias: () => pedir('/v1/licencias'),
+  clasificar: (nombre, base64) => pedir('/v1/clasificar', { method: 'POST', body: JSON.stringify({ nombre, base64 }) }),
   leerLicencia: (nombre, base64) => pedir('/v1/licencias/leer', { method: 'POST', body: JSON.stringify({ nombre, base64 }) }),
   crearLicencia: (datos) => pedir('/v1/licencias', { method: 'POST', body: JSON.stringify(datos) }),
   descargarLicencia: (id) => pedir('/v1/licencias/' + id + '/descargar'),

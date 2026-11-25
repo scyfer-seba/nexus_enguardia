@@ -20,6 +20,7 @@ import { LiquidacionesModule } from './modules/liquidaciones/liquidaciones.modul
 import { EnviosModule } from './modules/envios/envios.module';
 import { ContratacionModule } from './modules/contratacion/contratacion.module';
 import { LicenciasModule } from './modules/licencias/licencias.module';
+import { ClasificarModule } from './modules/clasificar/clasificar.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { LicenciasModule } from './modules/licencias/licencias.module';
     EnviosModule,
     ContratacionModule,
     LicenciasModule,
+    ClasificarModule,
     // RetencionModule: eliminado por completo (backend + permisos + tablas),
     // ver GUARDIA-CORE.md ronda 16 sep.
   ],

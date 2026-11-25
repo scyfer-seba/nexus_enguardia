@@ -50,6 +50,17 @@ app.use(
     on: { proxyReq: (proxyReq, req) => { const ip = req.socket?.remoteAddress; if (ip) proxyReq.setHeader('x-forwarded-for', ip); } },
   }),
 );
+// Cargar documentación: OCR de escaneos largos (hasta 4 min).
+app.use(
+  '/api/v1/clasificar',
+  createProxyMiddleware({
+    target: 'http://localhost:3000/v1/clasificar',
+    changeOrigin: true,
+    proxyTimeout: 245_000,
+    timeout: 245_000,
+    on: { proxyReq: (proxyReq, req) => { const ip = req.socket?.remoteAddress; if (ip) proxyReq.setHeader('x-forwarded-for', ip); } },
+  }),
+);
 app.use(
   '/api',
   createProxyMiddleware({

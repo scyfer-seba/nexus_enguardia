@@ -30,7 +30,7 @@ def ocr(img, psm, lista=True):
     try:
         r = subprocess.run([TESS, f.name, '-', '--psm', str(psm), '-l', 'eng'] + (['-c',
                             'tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<'] if lista else []),
-                           capture_output=True, text=True, timeout=20)
+                           capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=20)
         return r.stdout.replace(' ', '') if lista else r.stdout.upper()
     finally:
         os.unlink(f.name)

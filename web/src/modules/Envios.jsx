@@ -1,5 +1,5 @@
 /**
- * Cargar información — un usuario deja un archivo (hasta 100 MB, cualquier tipo) para OTRO usuario.
+ * Enviar información — un usuario deja un archivo (hasta 100 MB, cualquier tipo) para OTRO usuario.
  * Solo el destinatario lo puede descargar y, al terminar la descarga, el archivo se elimina.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -45,7 +45,7 @@ export default function Envios({ aviso }) {
 
   return (
     <>
-      <PageHead eyebrow="Operación" title={<>Cargar <span className="mark">información</span></>}
+      <PageHead eyebrow="Operación" title={<>Enviar <span className="mark">información</span></>}
         sub="Envía un archivo (hasta 100 MB, de cualquier tipo) a otro usuario. Solo esa persona puede descargarlo y, cuando lo hace, se elimina: no queda copia." />
 
       <div className="card" style={{ padding: 18, marginBottom: 18 }}>

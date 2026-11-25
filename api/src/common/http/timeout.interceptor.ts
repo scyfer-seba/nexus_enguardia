@@ -23,13 +23,15 @@ import { catchError, timeout } from 'rxjs/operators';
 const LIMITE_MS = 30_000;
 /** Contratación lee la cédula con OCR y arma el PDF con Word (~15 s, más si Word abre en frío). */
 const LIMITE_LARGO_MS = 90_000;
+/** «Cargar documentación» hace OCR de escaneos de varias páginas (~8 s por página escaneada, 4 en paralelo). */
+const LIMITE_OCR_MS = 240_000;
 
 @Injectable()
 export class TimeoutInterceptor implements NestInterceptor {
   intercept(ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
     const url: string = ctx.switchToHttp().getRequest()?.url ?? '';
     return next.handle().pipe(
-      timeout(url.startsWith('/v1/contratacion/') ? LIMITE_LARGO_MS : LIMITE_MS),
+      timeout(url.startsWith('/v1/clasificar') ? LIMITE_OCR_MS : url.startsWith('/v1/contratacion/') ? LIMITE_LARGO_MS : LIMITE_MS),
       catchError((err) =>
         err instanceof TimeoutError
           ? throwError(
