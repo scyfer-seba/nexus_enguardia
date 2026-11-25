@@ -399,10 +399,11 @@ export async function cargarTodo() {
     docsTotal: t.docsTotal, docsVencidos: t.docsVencidos, docsProximos: t.docsProximos,
   })));
 
-  // Trabajador sin vínculo vigente (finiquitado, término pasado o contrato vencido): sus documentos no generan alertas.
+  // Trabajador sin vínculo vigente (finiquitado o con término pasado): sus documentos no generan alertas.
+  // Un contrato vencido de alguien que sigue activo NO cuenta: debe verse «Vencido» para regularizarlo
+  // (si sigue trabajando pasa a indefinido, art. 159 N°4 del Código del Trabajo).
   const hoyIso = new Date().toISOString().slice(0, 10);
-  const contratoVencido = new Set((doc.filas ?? []).filter((d) => d.tipo.clave === 'contrato' && d.fechaVencimiento && d.fechaVencimiento.slice(0, 10) < hoyIso).map((d) => d.trabajador.id));
-  const noVigentes = new Set((per.filas ?? []).filter((t) => t.estado !== 'ACTIVO' || (t.fechaTermino && t.fechaTermino.slice(0, 10) < hoyIso) || contratoVencido.has(t.id)).map((t) => t.id));
+  const noVigentes = new Set((per.filas ?? []).filter((t) => !['ACTIVO', 'LICENCIA'].includes(t.estado) || (t.fechaTermino && t.fechaTermino.slice(0, 10) < hoyIso)).map((t) => t.id));
   reemplazar(DOCUMENTOS, (doc.filas ?? []).map((d) => ({
     sinAlerta: noVigentes.has(d.trabajador.id),
     id: d.id, trabajadorId: d.trabajador.id, tipoId: d.tipo.id, clave: d.tipo.clave,

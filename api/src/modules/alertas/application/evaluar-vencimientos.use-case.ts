@@ -79,16 +79,15 @@ export class EvaluarVencimientosUseCase {
       tenantId,
     );
 
-    // Solo avisa de trabajadores vigentes: activos, sin término pasado y con el contrato sin vencer.
+    // Solo avisa de trabajadores vigentes: activos (o con licencia) y sin término pasado. Un contrato a plazo
+    // vencido NO corta el vínculo: si sigue trabajando, el contrato pasa a indefinido (art. 159 N°4 del Código
+    // del Trabajo) y hay que regularizarlo, así que sus avisos siguen saliendo.
     const noVigentes = new Set(
       (await this.prisma.enTenant(
         (tx) => tx.$queryRaw<{ id: string }[]>`
           SELECT t.id FROM trabajadores t
            WHERE t.estado NOT IN ('ACTIVO', 'LICENCIA')
-              OR t."fechaTermino" < ${hoy}::date
-              OR EXISTS (SELECT 1 FROM documentos d JOIN tipos_documento td ON td.id = d."tipoDocumentoId"
-                          WHERE d."trabajadorId" = t.id AND d."deletedAt" IS NULL AND td.clave = 'contrato'
-                            AND d."fechaVencimiento" < ${hoy}::date)`,
+              OR t."fechaTermino" < ${hoy}::date`,
         tenantId,
       )).map((r) => r.id),
     );
