@@ -735,7 +735,7 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
       .sort((a, b) => dias(a.vencimiento) - dias(b.vencimiento)), []);
 
   const pendMens = (PANEL.faltantes ?? []).filter((f) => f.origen === "periodo");
-  const faltaInst = (PANEL.faltantes ?? []).filter((f) => f.origen === "instalacion");
+  const faltaInst = (PANEL.faltantes ?? []).filter((f) => f.origen === "instalacion" || f.origen === "todos"); // requisitos: instalación + universales
   const faltaDesv = (PANEL.faltantes ?? []).filter((f) => f.origen === "desvinculacion");
   // Ley 21.659 / OS-10: personal operativo sin OS10 o antecedentes vigentes NO puede prestar servicio, pero solo se
   // exige lo que el cargo o la instalación piden hoy (Configuración → Cargos / tipo de documento). Nada fijo aquí.
@@ -806,7 +806,7 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
         <AlertaBloque tono="tinta" icon={CalendarDays} n={pendMens.length} titulo="Documentos mensuales pendientes"
           detalle={pendMens.length ? `De ${new Set(pendMens.map((f) => f.id)).size} trabajador(es)` : "Todos los períodos al día"}
           onClick={() => ir("mensuales")} />
-        <AlertaBloque tono="rojo" icon={FileX2} n={faltaInst.length} titulo="Faltan por requisito de instalación"
+        <AlertaBloque tono="rojo" icon={FileX2} n={faltaInst.length} titulo="Faltan por requisito"
           detalle={faltaInst.length ? `En ${porTrab.length} trabajador(es) · detalle abajo` : "Instalaciones completas"}
           onClick={() => document.getElementById("falta-inst")?.scrollIntoView({ behavior: "smooth" })} />
         <AlertaBloque tono="rojo" icon={AlertTriangle} n={noTrabaja.length} titulo="No pueden prestar servicio"
@@ -924,8 +924,8 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
         <div className="card" id="falta-inst" style={{ marginTop: 14 }}>
           <div className="card-h">
             <span className="badge b-vencido mono">{porTrab.length}</span>
-            <div className="grow"><h2>Faltantes por trabajador · requisito de instalación</h2>
-              <div className="sub">Documentos que la instalación del trabajador exige y que no están en su expediente.</div></div>
+            <div className="grow"><h2>Faltantes por trabajador · por requisito</h2>
+              <div className="sub">Documentos que se piden a todo trabajador o que exige su instalación, y que no están en su expediente.</div></div>
           </div>
           <div className="tblwrap">
             <table className="tbl">
