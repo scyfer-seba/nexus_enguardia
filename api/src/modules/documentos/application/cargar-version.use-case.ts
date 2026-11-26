@@ -21,7 +21,7 @@ export class CargarVersionUseCase {
     @Inject(BUS) private readonly bus: BusEventos,
   ) {}
 
-  async ejecutar(documentoId: string, clave: string, opciones: { nuevoVencimiento?: Date; nuevaEmision?: Date; indefinido?: boolean; nota?: string }) {
+  async ejecutar(documentoId: string, clave: string, opciones: { nuevoVencimiento?: Date; nuevaEmision?: Date; indefinido?: boolean; nota?: string; armadoEnServidor?: boolean }) {
     const { tenantId, usuarioId } = contextoActual();
 
     // Se leen los metadatos reales del objeto en S3: el cliente podría mentir
@@ -38,7 +38,8 @@ export class CargarVersionUseCase {
      * hueco, y de paso deja el registro sin versión en vez de aceptar un
      * archivo que después no se podrá servir.
      */
-    if (meta.tamanoBytes > TAMANO_MAXIMO_BYTES) {
+    // El tope es para lo que sube el navegador; contrato + anexo unidos aquí pueden pasarlo (escaneos de 25 páginas).
+    if (meta.tamanoBytes > TAMANO_MAXIMO_BYTES && !opciones.armadoEnServidor) {
       throw new ConflictException({
         code: 'archivo_demasiado_grande',
         detail: `El archivo pesa ${(meta.tamanoBytes / 1024 / 1024).toFixed(1)} MB y el máximo es ${TAMANO_MAXIMO_LEGIBLE}.`,
@@ -160,6 +161,6 @@ export class CargarVersionUseCase {
     const clave = `${tenantId}/${doc.trabajadorId}/${doc.id}/v${doc.versionActual + 1}-${randomUUID().slice(0, 8)}`;
     await this.storage.guardar(clave, Buffer.from(await pdf.save()), 'application/pdf');
     const fin = plazo.indefinido ? 'indefinido' : `hasta ${plazo.nuevoVencimiento!.toISOString().slice(0, 10)}`;
-    return this.ejecutar(documentoId, clave, { ...plazo, nota: `Extensión de plazo (${fin}): anexo agregado al final` });
+    return this.ejecutar(documentoId, clave, { ...plazo, armadoEnServidor: true, nota: `Extensión de plazo (${fin}): anexo agregado al final` });
   }
 }
