@@ -31,7 +31,6 @@ import Auditorias from "./modules/Auditorias.jsx";
 import Generador from "./modules/Generador.jsx";
 import Correos from "./modules/Correos.jsx";
 import Licencias from "./modules/Licencias.jsx";
-import Cargar from "./modules/Cargar.jsx";
 import Reportes from "./modules/Reportes.jsx";
 import Mensuales, { MensualesTrabajador, pendientesMensuales } from "./modules/Mensuales.jsx";
 import Liquidaciones from "./modules/Liquidaciones.jsx";
@@ -3163,7 +3162,6 @@ function Buscador({ cerrar, ir, verFicha, verDoc }) {
    datos que llegan de la API después de montar la aplicación. */
 const construirNav = (vencidos, trabajadores) => [
   { grupo: "Operación", items: [
-    { id: "cargar", label: "Cargar documentación", icon: Upload, permiso: "doc.subir" },
     { id: "envios", label: "Enviar información", icon: Send, permiso: "envio.usar" },
     { id: "panel", label: "Panel", icon: LayoutDashboard },
     { id: "alertas", label: "Alertas", icon: Bell, count: vencidos },
@@ -3203,7 +3201,7 @@ const construirNav = (vencidos, trabajadores) => [
   .filter((g) => g.items.length);
 
 const TITULOS = {
-  cargar: "Cargar documentación", envios: "Enviar información", panel: "Panel", alertas: "Alertas", control: "Control documental", personal: "Personal", licencias: "Licencias médicas",
+  envios: "Enviar información", panel: "Panel", alertas: "Alertas", control: "Control documental", personal: "Personal", licencias: "Licencias médicas",
   contratos: "Contratos", anexos: "Anexos", finiquitos: "Finiquitos", liquidaciones: "Liquidaciones", mensuales: "Documentos mensuales",
   certificados: "Certificados", instalaciones: "Instalaciones", cargos: "Cargos",
   usuarios: "Usuarios", roles: "Roles y permisos", bitacora: "Bitácora", correos: "Correos", config: "Configuración",
@@ -3473,7 +3471,6 @@ export default function App() {
     mensuales: <Mensuales verFicha={verFicha} />,
     liquidaciones: <Liquidaciones aviso={aviso} />,
     envios: <Envios aviso={aviso} />,
-    cargar: <Cargar aviso={aviso} ir={ir} />,
     certificados: <Documentos eyebrow="Acreditación" titulo={<>Certificados y <span className="mark">credenciales</span></>}
       sub="OS-10, exámenes ocupacionales, reentrenamiento, antecedentes, salud, licencia de conducir y manipulación de alimentos."
       tipos={["os10", "examenes", "reentrena", "antecedentes", "salud", "psico", "mutual", "licencia_conducir", "manip_alimentos"]} {...docsProps} />,

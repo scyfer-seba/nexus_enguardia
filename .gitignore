@@ -31,4 +31,3 @@ respaldos/
 deploy/certs/
 
 # Modelos de Tesseract (spa/eng/osd, ~30 MB): se descargan aparte, ver CLAUDE.md
-api/tools/tessdata/
