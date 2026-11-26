@@ -20,6 +20,12 @@ const verificarCargaSchema = z.object({
   fechaEmision: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   fechaVencimiento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
+const extenderSchema = z.object({
+  base64: z.string().min(10).max(28_000_000),
+  mime: z.enum(['application/pdf', 'image/jpeg', 'image/png']),
+  indefinido: z.boolean().default(false),
+  nuevoVencimiento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
 import { enviarInline } from '../../../common/http/enviar-inline';
 
 /**
@@ -147,6 +153,15 @@ export class DocumentosController {
       nuevoVencimiento: fecha(body.nuevoVencimiento),
       nuevaEmision: fecha(body.nuevaEmision),
       nota: body.nota,
+    });
+  }
+
+  /** Contratos: agrega el anexo de extensión al final del archivo y corre el plazo (o lo deja indefinido). */
+  @Post(':id/extender')
+  @Requiere(PERMISOS.DOC_SUBIR)
+  async extenderPlazo(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(extenderSchema)) b: z.infer<typeof extenderSchema>) {
+    return this.cargarVersion.extender(id, { base64: b.base64, mime: b.mime }, {
+      indefinido: b.indefinido, nuevoVencimiento: b.nuevoVencimiento ? new Date(b.nuevoVencimiento) : undefined,
     });
   }
 

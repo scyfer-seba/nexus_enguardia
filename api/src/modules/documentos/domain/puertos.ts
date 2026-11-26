@@ -60,6 +60,8 @@ export interface AlmacenArchivos {
   existe(clave: string): Promise<boolean>;
   /** Descarga el contenido a memoria. Solo para armar el ZIP por lotes. */
   leer(clave: string): Promise<Buffer>;
+  /** Sube desde el servidor (p. ej. contrato + anexo unidos). */
+  guardar(clave: string, cuerpo: Buffer, mime: string): Promise<void>;
 }
 
 export interface EventoDominio {

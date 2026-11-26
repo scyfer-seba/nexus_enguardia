@@ -36,7 +36,7 @@ import Reportes from "./modules/Reportes.jsx";
 import Mensuales, { MensualesTrabajador, pendientesMensuales } from "./modules/Mensuales.jsx";
 import Liquidaciones from "./modules/Liquidaciones.jsx";
 import Envios from "./modules/Envios.jsx";
-import { clicable, useGuardado, VistaPrevia } from "./modules/_comun.jsx";
+import { clicable, leerBase64, useGuardado, VistaPrevia } from "./modules/_comun.jsx";
 import {
   LayoutDashboard, Users, FileText, FolderOpen, Bell, Building2, BadgeCheck,
   Shield, UserCog, ScrollText, Settings, Search, Plus, Filter, ChevronRight,
@@ -1187,6 +1187,9 @@ function DocDrawer({ doc, cerrar, verFicha, aviso, recargar }) {
   const [ocupado, setOcupado] = useState(false);
   // Versión nueva: primero las fechas (precargadas con las actuales), después el archivo. null = cerrado.
   const [nueva, setNueva] = useState(null);
+  // Contratos: extensión de plazo; el anexo se agrega al final del archivo vigente. null = cerrado.
+  const [extension, setExtension] = useState(null);
+  const extRef = useRef(null);
   const archivoRef = useRef(null);
 
   /* FALLO ORIGINAL: el versionado se fabricaba en el cliente a partir del
@@ -1253,6 +1256,24 @@ function DocDrawer({ doc, cerrar, verFicha, aviso, recargar }) {
       await cargar();
       await recargar();
     } catch (e) { aviso(e.message); }
+    setOcupado(false);
+  };
+
+  const extender = async (anexo) => {
+    const rechazo = motivoRechazo(anexo);
+    if (rechazo) return aviso(rechazo);
+    if (!/^(application\/pdf|image\/(jpeg|png))$/.test(anexo.type)) return aviso("El anexo debe ser PDF, JPG o PNG.");
+    setOcupado(true);
+    try {
+      const r = await api.extenderContrato(doc.id, {
+        base64: await leerBase64(anexo), mime: anexo.type,
+        indefinido: extension.indefinido, nuevoVencimiento: extension.indefinido ? undefined : extension.vence,
+      });
+      aviso(`Plazo extendido${extension.indefinido ? " a indefinido" : ""}: anexo agregado al final (v${r.version})`);
+      setExtension(null);
+      await cargar();
+      await recargar();
+    } catch (e) { aviso(e.detail ?? e.message); }
     setOcupado(false);
   };
 
@@ -1411,6 +1432,21 @@ function DocDrawer({ doc, cerrar, verFicha, aviso, recargar }) {
               )}
             </div>
           )}
+          {extension && (
+            <div style={{ flex: "1 1 100%", display: "flex", gap: 14, alignItems: "end", flexWrap: "wrap", marginBottom: 6 }}>
+              <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+                <input type="radio" checked={extension.indefinido} onChange={() => setExtension({ ...extension, indefinido: true })} /> Indefinido
+              </label>
+              <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+                <input type="radio" checked={!extension.indefinido} onChange={() => setExtension({ ...extension, indefinido: false })} /> Hasta
+              </label>
+              {!extension.indefinido && (
+                <input className="input" type="date" style={{ width: 170 }} value={extension.vence} onChange={(e) => setExtension({ ...extension, vence: e.target.value })} />
+              )}
+            </div>
+          )}
+          <input ref={extRef} type="file" accept=".pdf,.jpg,.jpeg,.png" style={{ display: "none" }}
+            onChange={(e) => { const a = e.target.files?.[0]; e.target.value = ""; if (a) extender(a); }} />
           <input ref={archivoRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx" style={{ display: "none" }}
             onChange={(e) => { const a = e.target.files?.[0]; e.target.value = ""; if (a) cargarVersion(a); }} />
 
@@ -1420,8 +1456,20 @@ function DocDrawer({ doc, cerrar, verFicha, aviso, recargar }) {
             </button>
           )}
           <button className="btn" onClick={cerrar} disabled={ocupado}>Cerrar</button>
+          {puede("doc.subir") && tp.clave === "contrato" && !nueva && (
+            extension
+              ? <>
+                  <button className="btn" onClick={() => setExtension(null)} disabled={ocupado}>Cancelar</button>
+                  <button className="btn btn--red" disabled={ocupado || (!extension.indefinido && !extension.vence)} onClick={() => extRef.current?.click()}>
+                    <Upload size={15} /> {ocupado ? "Uniendo…" : "Elegir anexo y agregar al final"}
+                  </button>
+                </>
+              : <button className="btn" onClick={() => setExtension({ indefinido: true, vence: "" })} disabled={ocupado}>
+                  <CalendarDays size={15} /> Extender plazo
+                </button>
+          )}
           {puede("doc.subir") && nueva && <button className="btn" onClick={() => setNueva(null)} disabled={ocupado}>Cancelar</button>}
-          {puede("doc.subir") && (
+          {puede("doc.subir") && !extension && (
             <button className="btn btn--red" disabled={ocupado}
               onClick={() => nueva ? archivoRef.current?.click() : setNueva({ emision: doc.emision ?? "", vence: doc.vencimiento ?? doc.revision ?? "" })}>
               <Upload size={15} /> {ocupado ? "Subiendo…" : nueva ? "Elegir archivo y cargar" : "Cargar versión nueva"}
