@@ -12,6 +12,7 @@
     "db:sql:revision": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/10-revision-y-correos.sql",
     "db:sql:licencias": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/11-licencias.sql",
     "db:sql:licencias-externas": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/12-licencias-externas.sql",
+    "db:sql:epp-6-meses": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/14-epp-6-meses.sql",
     "db:sql:cedula-unica": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/13-cedula-unica.sql",
     "db:sql:liquidaciones": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/03-liquidaciones.sql",
     "db:sql:periodos": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/05-periodos.sql",
