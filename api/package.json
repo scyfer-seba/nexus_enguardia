@@ -27,7 +27,8 @@
     "db:studio": "prisma studio",
     "start:dev": "nest start --watch",
     "build": "nest build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:sql:requisitos-por-cliente": "docker exec -i eg-postgres psql -U eg_owner -d enguardia -v ON_ERROR_STOP=1 < prisma/sql/15-requisitos-por-cliente.sql"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.658.0",

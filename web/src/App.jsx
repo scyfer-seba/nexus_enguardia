@@ -1933,9 +1933,9 @@ function documentosSolicitados(t) {
       const td = TIPO[CLAVE_TIPO[clave]];
       if (!td) return null;
       const doc = DOCUMENTOS.find((d) => d.trabajadorId === t.id && d.tipoId === td.id);
-      const origen = cierre ? "desvinculación" : porCargo.has(clave)
-        ? (porInstalacion.has(clave) ? "cargo e instalación" : "cargo")
-        : porInstalacion.has(clave) ? "instalación" : "todo trabajador";
+      const cli = INSTALACIONES.find((i) => i.id === t.instalacionId)?.cliente;
+      const origen = cierre ? "desvinculación" : aTodos.has(clave) ? "ENGUARDIA (todo trabajador)"
+        : porInstalacion.has(clave) ? (cli && cli !== "-" ? `cliente ${cli}` : "instalación") : "cargo";
       return { td, doc, origen };
     })
     .filter(Boolean)
@@ -2199,7 +2199,7 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
                 <div className="grow"><h2>Documentos solicitados</h2>
                   <div className="sub">{t.estado === "Finiquitado"
                     ? <>Desvinculado: se exigen el finiquito firmado (art. 177, 10 días hábiles) y el comprobante de la carta de término (art. 162, 3 días hábiles).</>
-                    : <>Lo que exige el cargo de {t.nombres} y su instalación.</>} Carga el archivo desde cada fila.</div>
+                    : <>Lo que exigen la empresa, el cargo de {t.nombres} y el cliente de su instalación.</>} Carga el archivo desde cada fila.</div>
                 </div>
               </div>
               <div className="tblwrap">
@@ -2257,8 +2257,11 @@ function Ficha({ id, volver, verDoc, aviso, recargar }) {
             <div className="sub" style={{ marginTop: 3 }}>Carga múltiple · PDF, JPG o PNG hasta {TAMANO_MAXIMO_LEGIBLE} · el tipo y el vencimiento se completan después</div>
           </div>
 
+          {(() => { const n = r.docs.filter((d) => !solicitados.some((x) => x.td.id === d.tipoId)).length; return n > 0 && (
+            <div style={{ margin: "4px 0 10px" }}><h2 style={{ fontSize: 15 }}>Documentación adicional</h2>
+              <div className="sub">Documentos de {t.nombres} que no le exige su cargo, su instalación ni la empresa. ({n})</div></div>); })()}
           <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))" }}>
-            {r.docs.map((d) => {
+            {r.docs.filter((d) => !solicitados.some((x) => x.td.id === d.tipoId)).map((d) => {
               const tp = TIPO[d.tipoId];
               return (
                 <div key={d.id} className="card" style={{ padding: 15, cursor: "pointer", transition: "box-shadow .18s, transform .18s" }}
