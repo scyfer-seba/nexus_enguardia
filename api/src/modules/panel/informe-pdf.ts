@@ -5,7 +5,7 @@ import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from 'pdf-lib';
  * la ficha del trabajador). Por trabajador: lo que le FALTA o está VENCIDO / POR VENCER. Solo lectura de datos.
  */
 export interface Pendiente { documento: string; situacion: 'Falta' | 'Vencido' | 'Por vencer' | 'Mensual pendiente' | 'Cierre de desvinculación'; detalle: string }
-export interface TrabajadorPendiente { rut: string; nombre: string; instalacion: string | null; estado: string; items: Pendiente[] }
+export interface TrabajadorPendiente { rut: string; nombre: string; instalacion: string | null; estado: string; items: Pendiente[]; grupo?: string }
 export interface DatosInforme {
   empresa: { nombre: string; rut: string; logo?: { datos: Buffer; mime: string } };
   generadoPor: string;
@@ -72,7 +72,18 @@ export async function construirInformePdf(d: DatosInforme): Promise<Uint8Array> 
 
   // Detalle por trabajador
   const col = { doc: M + 8, sit: M + 300, det: M + 400 };
+  let grupo: string | undefined;
   for (const t of d.trabajadores) {
+    if (t.grupo && t.grupo !== grupo) {
+      grupo = t.grupo;
+      const n = d.trabajadores.filter((x) => x.grupo === grupo).length;
+      espacio(80);
+      T(corta(grupo, fb, 12, A4.w - 2 * M - 90), M, y, 12, fb, ROJO);
+      const c = `${n} trabajador${n === 1 ? '' : 'es'}`;
+      T(c, A4.w - M - f.widthOfTextAtSize(c, 9), y, 9, f, GRIS);
+      page.drawLine({ start: { x: M, y: y - 5 }, end: { x: A4.w - M, y: y - 5 }, thickness: 1, color: ROJO });
+      y -= 24;
+    }
     espacio(46 + 14 * Math.min(t.items.length, 3));
     page.drawRectangle({ x: M, y: y - 6, width: A4.w - 2 * M, height: 20, color: TINTA });
     T(corta(`${t.nombre}`, fb, 9.5, 300), M + 8, y, 9.5, fb, rgb(1, 1, 1));

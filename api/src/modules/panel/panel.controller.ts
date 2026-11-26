@@ -153,7 +153,7 @@ export class PanelController {
    */
   @Get('panel/informe-pendientes')
   @Requiere(PERMISOS.DOC_VER)
-  async informePendientes(@Res() res: Response, @Query('area') areaParam?: string) {
+  async informePendientes(@Res() res: Response, @Query('area') areaParam?: string, @Query('orden') orden?: string) {
     // Prevención = categorías «Prevención…»; Recursos Humanos = todo lo demás. Sin área: todo.
     const area = areaParam === 'prevencion' ? 'Prevención de Riesgos' : areaParam === 'rrhh' ? 'Recursos Humanos' : undefined;
     const esPrev = (categoria: string | undefined) => /^prevenci/i.test(categoria ?? '');
@@ -161,7 +161,7 @@ export class PanelController {
     const { tenantId, usuarioId } = contextoActual();
     const panel = await this.panel();
     const datos = await this.prisma.enTenant(async (tx) => {
-      const [empresa, usuario, tipos, vencen] = await Promise.all([
+      const [empresa, usuario, tipos, vencen, insts] = await Promise.all([
         tx.tenant.findUniqueOrThrow({ where: { id: tenantId } }),
         tx.usuario.findUnique({ where: { id: usuarioId }, select: { nombre: true } }),
         tx.tipoDocumento.findMany({ select: { clave: true, nombre: true, categoria: true } }),
@@ -176,7 +176,9 @@ export class PanelController {
            WHERE d."deletedAt" IS NULL
              AND (d."fechaVencimiento" < current_date + 30 OR d.nombre ILIKE '%vínculo anterior%')
            ORDER BY t.apellidos, t.nombres, td.nombre`),
+        tx.instalacion.findMany({ select: { nombre: true, cliente: true } }),
       ]);
+      const clienteDe = new Map(insts.map((x) => [x.nombre, x.cliente]));
       const nombreTipo = new Map(tipos.map((x) => [x.clave, x.nombre]));
       const categoriaTipo = new Map(tipos.map((x) => [x.clave, x.categoria]));
       const fmt = (d: Date | string) => new Date(d).toISOString().slice(0, 10).split('-').reverse().join('-');
@@ -204,7 +206,11 @@ export class PanelController {
         empresa: { nombre: empresa.nombre, rut: empresa.rut, logo: logo?.base64 ? { datos: Buffer.from(logo.base64, 'base64'), mime: logo.mime as string } : undefined },
         generadoPor: usuario?.nombre ?? 'Usuario',
         area,
-        trabajadores: [...por.values()].sort((a, b) => (a.estado === 'ACTIVO' ? 0 : 1) - (b.estado === 'ACTIVO' ? 0 : 1) || a.nombre.localeCompare(b.nombre)),
+        // Agrupado: cliente (y dentro, instalación) o solo instalación; sin orden, por trabajador como antes.
+        trabajadores: [...por.values()].map((t) => {
+          const inst = t.instalacion ?? 'Sin instalación', cli = (t.instalacion && clienteDe.get(t.instalacion)) || 'Sin cliente';
+          return { ...t, grupo: orden === 'cliente' ? `${cli} · ${inst}` : orden === 'instalacion' ? inst : undefined };
+        }).sort((a, b) => (a.grupo ?? '').localeCompare(b.grupo ?? '') || (a.estado === 'ACTIVO' ? 0 : 1) - (b.estado === 'ACTIVO' ? 0 : 1) || a.nombre.localeCompare(b.nombre)),
       };
     });
     const pdf = await construirInformePdf(datos);

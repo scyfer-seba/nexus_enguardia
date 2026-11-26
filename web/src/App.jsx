@@ -723,6 +723,7 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
   const [alm, setAlm] = useState(null);
   useEffect(() => { if (puede("adm.config")) api.almacenamiento().then(setAlm).catch(() => {}); }, []);
   const [cola, setCola] = useState("todos");
+  const [ordenInforme, setOrdenInforme] = useState("");
   const stats = useMemo(() => {
     const g = { vencido: 0, hoy: 0, critico: 0, pronto: 0, vigente: 0, permanente: 0, revisar: 0, no_aplica: 0 };
     DOCUMENTOS.forEach((d) => { g[estadoDoc(d)]++; });
@@ -772,8 +773,14 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
           onClick={() => exportarCsv("/v1/documentos/exportar", {}, "control-documental").catch((e) => aviso(e.message))}>
           <Download size={15} /> Exportar reporte
         </button>
+        <select className="input" style={{ width: "auto" }} aria-label="Orden del informe" value={ordenInforme}
+          onChange={(e) => setOrdenInforme(e.target.value)}>
+          <option value="">Por trabajador</option>
+          <option value="cliente">Por cliente e instalación</option>
+          <option value="instalacion">Por instalación</option>
+        </select>
         <select className="input" style={{ width: "auto" }} aria-label="Generar informe" value=""
-          onChange={(e) => { const a = e.target.value; e.target.value = ""; descargarInformePendientes(a === "todo" ? "" : a).catch((err) => aviso(err.message)); }}>
+          onChange={(e) => { const a = e.target.value; e.target.value = ""; descargarInformePendientes(a === "todo" ? "" : a, ordenInforme).catch((err) => aviso(err.message)); }}>
           <option value="" disabled>Generar informe…</option>
           <option value="todo">Informe completo</option>
           <option value="rrhh">Solo Recursos Humanos</option>
