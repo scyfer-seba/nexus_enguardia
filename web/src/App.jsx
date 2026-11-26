@@ -723,7 +723,6 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
   const [alm, setAlm] = useState(null);
   useEffect(() => { if (puede("adm.config")) api.almacenamiento().then(setAlm).catch(() => {}); }, []);
   const [cola, setCola] = useState("todos");
-  const [ordenInforme, setOrdenInforme] = useState("");
   const stats = useMemo(() => {
     const g = { vencido: 0, hoy: 0, critico: 0, pronto: 0, vigente: 0, permanente: 0, revisar: 0, no_aplica: 0 };
     DOCUMENTOS.forEach((d) => { g[estadoDoc(d)]++; });
@@ -773,19 +772,6 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
           onClick={() => exportarCsv("/v1/documentos/exportar", {}, "control-documental").catch((e) => aviso(e.message))}>
           <Download size={15} /> Exportar reporte
         </button>
-        <select className="input" style={{ width: "auto" }} aria-label="Orden del informe" value={ordenInforme}
-          onChange={(e) => setOrdenInforme(e.target.value)}>
-          <option value="">Por trabajador</option>
-          <option value="cliente">Por cliente e instalación</option>
-          <option value="instalacion">Por instalación</option>
-        </select>
-        <select className="input" style={{ width: "auto" }} aria-label="Generar informe" value=""
-          onChange={(e) => { const a = e.target.value; e.target.value = ""; descargarInformePendientes(a === "todo" ? "" : a, ordenInforme).catch((err) => aviso(err.message)); }}>
-          <option value="" disabled>Generar informe…</option>
-          <option value="todo">Informe completo</option>
-          <option value="rrhh">Solo Recursos Humanos</option>
-          <option value="prevencion">Solo Prevención de Riesgos</option>
-        </select>
         {puede("personal.crear") && (
           <button className="btn btn--red" onClick={nuevoTrabajador}><Plus size={15} /> Nuevo trabajador</button>
         )}
@@ -976,7 +962,66 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
           </div>
         </div>
       )}
+      <GeneradorInforme aviso={aviso} />
     </>
+  );
+}
+
+/** Generador del informe de pendientes: área, orden y, opcionalmente, solo algunos clientes o instalaciones. */
+function GeneradorInforme({ aviso }) {
+  const [areas, setAreas] = useState({ rrhh: true, prevencion: true });
+  const [orden, setOrden] = useState("cliente");
+  const [cli, setCli] = useState(new Set());
+  const [ins, setIns] = useState(new Set());
+  const [generando, setGenerando] = useState(false);
+  const clientes = [...new Set(INSTALACIONES.map((i) => i.cliente).filter((c) => c && c !== "-" && c !== "—"))].sort((a, b) => a.localeCompare(b, "es"));
+  const insts = INSTALACIONES.filter((i) => !cli.size || cli.has(i.cliente)).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  const alternar = (set, fijar, v) => { const n = new Set(set); n.has(v) ? n.delete(v) : n.add(v); fijar(n); };
+  const Check = ({ on, children, onChange }) => (
+    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: "4px 14px 4px 0", fontSize: 13, cursor: "pointer" }}>
+      <input type="checkbox" checked={on} onChange={onChange} /> {children}
+    </label>
+  );
+  const Grupo = ({ titulo, children }) => (
+    <div style={{ marginBottom: 14 }}>
+      <div className="sub" style={{ fontWeight: 600, marginBottom: 4 }}>{titulo}</div>
+      <div style={{ display: "flex", flexWrap: "wrap" }}>{children}</div>
+    </div>
+  );
+  const generar = () => {
+    const area = areas.rrhh && areas.prevencion ? "" : areas.rrhh ? "rrhh" : "prevencion";
+    const visibles = new Set(insts.map((i) => i.nombre));
+    setGenerando(true);
+    descargarInformePendientes(area, orden, [...cli], [...ins].filter((n) => visibles.has(n)))
+      .catch((e) => aviso(e.message)).finally(() => setGenerando(false));
+  };
+  return (
+    <div className="card" style={{ marginTop: 18 }}>
+      <div className="card-h"><div className="grow"><h2>Generar informe de pendientes</h2>
+        <div className="sub">PDF con lo que falta, está vencido o por vencer. Sin clientes ni instalaciones marcadas, incluye todo.</div></div></div>
+      <div className="card-b">
+        <Grupo titulo="Área">
+          <Check on={areas.rrhh} onChange={() => setAreas({ ...areas, rrhh: !areas.rrhh })}>Recursos Humanos</Check>
+          <Check on={areas.prevencion} onChange={() => setAreas({ ...areas, prevencion: !areas.prevencion })}>Prevención de Riesgos</Check>
+        </Grupo>
+        <Grupo titulo="Ordenar por">
+          {[["cliente", "Cliente e instalación"], ["instalacion", "Instalación"], ["", "Trabajador"]].map(([v, l]) => (
+            <label key={v} style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: "4px 14px 4px 0", fontSize: 13, cursor: "pointer" }}>
+              <input type="radio" name="orden-informe" checked={orden === v} onChange={() => setOrden(v)} /> {l}
+            </label>
+          ))}
+        </Grupo>
+        <Grupo titulo={`Solo estos clientes${cli.size ? ` (${cli.size})` : " (todos)"}`}>
+          {clientes.map((c) => <Check key={c} on={cli.has(c)} onChange={() => alternar(cli, setCli, c)}>{c}</Check>)}
+        </Grupo>
+        <Grupo titulo={`Solo estas instalaciones${ins.size ? ` (${ins.size})` : " (todas)"}`}>
+          {insts.map((i) => <Check key={i.id} on={ins.has(i.nombre)} onChange={() => alternar(ins, setIns, i.nombre)}>{i.nombre}</Check>)}
+        </Grupo>
+        <button className="btn btn--red" disabled={generando || (!areas.rrhh && !areas.prevencion)} onClick={generar}>
+          <Download size={15} /> {generando ? "Generando…" : "Generar informe"}
+        </button>
+      </div>
+    </div>
   );
 }
 

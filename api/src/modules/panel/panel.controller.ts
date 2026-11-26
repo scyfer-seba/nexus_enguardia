@@ -153,7 +153,8 @@ export class PanelController {
    */
   @Get('panel/informe-pendientes')
   @Requiere(PERMISOS.DOC_VER)
-  async informePendientes(@Res() res: Response, @Query('area') areaParam?: string, @Query('orden') orden?: string) {
+  async informePendientes(@Res() res: Response, @Query('area') areaParam?: string, @Query('orden') orden?: string, @Query('clientes') clientesQ?: string, @Query('instalaciones') instQ?: string) {
+    const soloCli = new Set((clientesQ ?? '').split('|').filter(Boolean)), soloInst = new Set((instQ ?? '').split('|').filter(Boolean));
     // Prevención = categorías «Prevención…»; Recursos Humanos = todo lo demás. Sin área: todo.
     const area = areaParam === 'prevencion' ? 'Prevención de Riesgos' : areaParam === 'rrhh' ? 'Recursos Humanos' : undefined;
     const esPrev = (categoria: string | undefined) => /^prevenci/i.test(categoria ?? '');
@@ -207,7 +208,8 @@ export class PanelController {
         generadoPor: usuario?.nombre ?? 'Usuario',
         area,
         // Agrupado: cliente (y dentro, instalación) o solo instalación; sin orden, por trabajador como antes.
-        trabajadores: [...por.values()].map((t) => {
+        trabajadores: [...por.values()].filter((t) =>
+          (!soloCli.size || soloCli.has((t.instalacion && clienteDe.get(t.instalacion)) || '')) && (!soloInst.size || soloInst.has(t.instalacion ?? ''))).map((t) => {
           const inst = t.instalacion ?? 'Sin instalación', cli = (t.instalacion && clienteDe.get(t.instalacion)) || 'Sin cliente';
           return { ...t, grupo: orden === 'cliente' ? `${cli} · ${inst}` : orden === 'instalacion' ? inst : undefined };
         }).sort((a, b) => (a.grupo ?? '').localeCompare(b.grupo ?? '') || (a.estado === 'ACTIVO' ? 0 : 1) - (b.estado === 'ACTIVO' ? 0 : 1) || a.nombre.localeCompare(b.nombre)),
