@@ -317,6 +317,7 @@ const soloFecha = (v) => (v ? String(v).slice(0, 10) : null);
 const ESTADO_TRABAJADOR = {
   ACTIVO: 'Activo',
   LICENCIA: 'Licencia médica',
+  SUSPENDIDO: 'Inactivo', // sin requisitos ni cierre exigido
   FINIQUITADO: 'Finiquitado',
 };
 

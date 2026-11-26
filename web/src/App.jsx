@@ -729,7 +729,7 @@ function Panel({ ir, verDoc, verFicha, aviso, nuevoTrabajador }) {
     DOCUMENTOS.forEach((d) => { g[estadoDoc(d)]++; });
     return g;
   }, []);
-  const activos = TRABAJADORES.filter((t) => t.estado !== "Finiquitado");
+  const activos = TRABAJADORES.filter((t) => t.estado !== "Finiquitado" && t.estado !== "Inactivo");
   const urgentes = useMemo(() =>
     DOCUMENTOS.filter((d) => ["vencido", "hoy", "critico"].includes(estadoDoc(d)))
       .sort((a, b) => dias(a.vencimiento) - dias(b.vencimiento)), []);
@@ -1874,6 +1874,7 @@ function documentosSolicitados(t) {
   );
   // Desvinculado: lo único que se le exige es el cierre (los mensuales van en su propia tarjeta).
   const cierre = t.estado === "Finiquitado";
+  if (t.estado === "Inactivo") return []; // inactivo: no se le exige nada por ahora
   const aTodos = new Set(TIPOS_DOC.filter((td) => td.obligatorio).map((td) => td.clave)); // p. ej. la cédula (RRHH)
   const claves = cierre ? new Set(["finiquito", "dictamen_1315"]) : new Set([...porCargo, ...porInstalacion, ...aTodos]);
   return [...claves]
@@ -1953,7 +1954,7 @@ function Personal({ verFicha, aviso, recargar }) {
             <option value="todos">Todos los cargos</option>
             {CARGOS.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
           </select>
-          {["Activo", "Licencia médica", "Finiquitado", "todos"].map((e) => (
+          {["Activo", "Licencia médica", "Inactivo", "Finiquitado", "todos"].map((e) => (
             <button key={e} className={`chip ${estado === e ? "on" : ""}`} onClick={() => setEstado(e)}>{e === "todos" ? "Todos" : e}</button>
           ))}
         </div>
@@ -2358,7 +2359,7 @@ function Instalaciones({ ir, aviso, recargar }) {
   const [nuevoCliente, setNuevoCliente] = useState(false);
   const [cat, setCat] = useGuardado("instalaciones:cliente", null); // cliente abierto (segundo nivel)
   const data = INSTALACIONES.map((i) => {
-    const gente = TRABAJADORES.filter((t) => t.instalacionId === i.id && t.estado !== "Finiquitado");
+    const gente = TRABAJADORES.filter((t) => t.instalacionId === i.id && t.estado !== "Finiquitado" && t.estado !== "Inactivo");
     const ids = gente.map((g) => g.id);
     const docs = DOCUMENTOS.filter((d) => ids.includes(d.trabajadorId));
     const malos = docs.filter((d) => ["vencido", "hoy"].includes(estadoDoc(d))).length;
@@ -2515,7 +2516,7 @@ function Cargos({ aviso, recargar }) {
             <thead><tr><th>Cargo</th><th>Familia</th><th>Dotación</th><th>Requiere OS-10</th><th></th></tr></thead>
             <tbody>
               {CARGOS.map((c) => {
-                const n = TRABAJADORES.filter((t) => t.cargoId === c.id && t.estado !== "Finiquitado").length;
+                const n = TRABAJADORES.filter((t) => t.cargoId === c.id && t.estado !== "Finiquitado" && t.estado !== "Inactivo").length;
                 return (
                   <tr key={c.id} onClick={() => puede("adm.config") && setEditando(c)}
                     style={{ cursor: puede("adm.config") ? "pointer" : "default" }}>

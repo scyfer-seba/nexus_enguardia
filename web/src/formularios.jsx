@@ -141,7 +141,7 @@ const sinVacios = (o) =>
 
 const AFPS = ["Habitat", "Provida", "Cuprum", "Modelo", "PlanVital", "Capital", "Uno"];
 const SALUDS = ["Fonasa A", "Fonasa B", "Fonasa C", "Fonasa D", "Colmena", "Cruz Blanca", "Banmédica", "Consalud", "Nueva Masvida"];
-const ESTADOS = [["ACTIVO", "Activo"], ["LICENCIA", "Licencia médica"], ["FINIQUITADO", "Finiquitado"]];
+const ESTADOS = [["ACTIVO", "Activo"], ["LICENCIA", "Licencia médica"], ["SUSPENDIDO", "Inactivo"], ["FINIQUITADO", "Finiquitado"]];
 
 export function FormTrabajador({ trabajador, cerrar, terminado }) {
   const edicion = !!trabajador;

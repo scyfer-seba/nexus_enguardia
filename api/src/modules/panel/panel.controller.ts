@@ -43,7 +43,7 @@ export class PanelController {
                  count(v.id) FILTER (WHERE v.estado IN ('VENCIDO','VENCE_HOY'))::int AS malos
             FROM instalaciones i
             LEFT JOIN trabajadores t ON t."instalacionId" = i.id
-                                    AND t."deletedAt" IS NULL AND t.estado <> 'FINIQUITADO'
+                                    AND t."deletedAt" IS NULL AND t.estado IN ('ACTIVO', 'LICENCIA')
             LEFT JOIN v_documento_estado v ON v."trabajadorId" = t.id
            WHERE i."deletedAt" IS NULL
            GROUP BY i.id, i.nombre ORDER BY i.nombre

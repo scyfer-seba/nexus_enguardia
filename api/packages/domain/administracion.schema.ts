@@ -28,7 +28,8 @@ const fecha = z
 
 // 'SUSPENDIDO' sigue en el enum de Prisma (no se puede quitar sin migración con
 // pérdida) pero ya no se acepta ni se ofrece: el negocio no lo usa.
-export const ESTADOS_TRABAJADOR = ['ACTIVO', 'LICENCIA', 'FINIQUITADO'] as const;
+/** SUSPENDIDO = «Inactivo»: fuera de la dotación, sin requisitos documentales ni cierre de desvinculación. */
+export const ESTADOS_TRABAJADOR = ['ACTIVO', 'LICENCIA', 'SUSPENDIDO', 'FINIQUITADO'] as const;
 
 // ─── Personal ───────────────────────────────────────────────────────────────
 
