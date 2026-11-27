@@ -29,6 +29,7 @@ import {
 import SistemaGestion from "./modules/SistemaGestion.jsx";
 import Auditorias from "./modules/Auditorias.jsx";
 import Generador from "./modules/Generador.jsx";
+import Contratacion from "./modules/Contratacion.jsx";
 import Correos from "./modules/Correos.jsx";
 import Licencias from "./modules/Licencias.jsx";
 import Reportes from "./modules/Reportes.jsx";
@@ -3221,6 +3222,7 @@ const construirNav = (vencidos, trabajadores) => [
     { id: "panel", label: "Panel", icon: LayoutDashboard },
     { id: "alertas", label: "Alertas", icon: Bell, count: vencidos },
     { id: "control", label: "Control documental", icon: FolderOpen },
+    { id: "contratacion", label: "Generador de contratos", icon: FileText, permiso: "personal.crear" },
   ]},
   { grupo: "Personal", items: [
     { id: "personal", label: "Trabajadores", icon: Users, count: trabajadores, mute: true },
@@ -3261,7 +3263,7 @@ const TITULOS = {
   certificados: "Certificados", instalaciones: "Instalaciones", cargos: "Cargos",
   usuarios: "Usuarios", roles: "Roles y permisos", bitacora: "Bitácora", correos: "Correos", config: "Configuración",
   sgi: "Sistema de gestión", auditorias: "Auditorías",
-  generador: "Generador", reportes: "Reportes",
+  generador: "Generador", contratacion: "Generador de contratos", reportes: "Reportes",
 };
 
 /**
@@ -3539,6 +3541,7 @@ export default function App() {
     sgi: <SistemaGestion aviso={aviso} />,
     auditorias: <Auditorias aviso={aviso} />,
     generador: <Generador aviso={aviso} />,
+    contratacion: <Contratacion aviso={aviso} />,
     correos: <Correos aviso={aviso} />,
     licencias: <Licencias aviso={aviso} />,
     reportes: <Reportes aviso={aviso} />,

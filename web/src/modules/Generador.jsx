@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Upload, X, Sparkles } from "lucide-react";
 import { api, puede, TRABAJADORES, TIPOS_DOC } from "../datos.js";
 import { PageHead, leerBase64, VistaPrevia } from "./_comun.jsx";
-import Contratacion from "./Contratacion.jsx";
 
 export default function Generador({ aviso }) {
   const [plantillas, setPlantillas] = useState(null);
@@ -46,8 +45,6 @@ export default function Generador({ aviso }) {
     <>
       <PageHead eyebrow="Generador" title={<>Documentos a partir de <span className="mark">plantillas</span></>}
         sub="Lo que ya existe en el sistema no se vuelve a pedir. Falta una variable obligatoria ⇒ no se emite el documento." />
-
-      {puede("personal.crear") && <Contratacion aviso={aviso} />}
 
       <div className="card" style={{ padding: 16, marginBottom: 14, display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
