@@ -31,6 +31,10 @@ export const leerConfigAlertas = (config: unknown): ConfigAlertas => {
   return { activo: a.activo === true, destinatarios: Array.isArray(a.destinatarios) ? a.destinatarios : [] };
 };
 
+/** Fijos + responsable, sin repetir aunque difieran en mayúsculas o espacios: quien está en ambos recibe UN correo. */
+export const destinatariosAviso = (fijos: string[], responsable?: string | null) =>
+  [...new Set([...fijos, responsable].map((x) => x?.trim().toLowerCase()).filter((x): x is string => !!x))];
+
 /** AAAA-MM-DD según el reloj de Chile (la plataforma opera en esa zona). */
 const diaChile = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(d);
 const diasEntre = (desde: string, hasta: string) => Math.round((Date.parse(hasta) - Date.parse(desde)) / 86_400_000);
@@ -111,7 +115,7 @@ export class EvaluarVencimientosUseCase {
         continue;
       }
 
-      const para = [...new Set([...cfg.destinatarios, d.responsable?.email].filter((x): x is string => !!x))];
+      const para = destinatariosAviso(cfg.destinatarios, d.responsable?.email);
       if (para.length === 0) continue;
 
       try {
