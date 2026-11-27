@@ -24,16 +24,21 @@ export interface AvisoDocumento {
 export interface ConfigAlertas {
   activo: boolean;
   destinatarios: string[];
+  /** Momento en que se encendió: solo salen avisos cuya fecha objetivo es de ahí en adelante (nada acumulado). */
+  activoDesde: string | null;
 }
 
 export const leerConfigAlertas = (config: unknown): ConfigAlertas => {
   const a = (config as any)?.alertas ?? {};
-  return { activo: a.activo === true, destinatarios: Array.isArray(a.destinatarios) ? a.destinatarios : [] };
+  return { activo: a.activo === true, destinatarios: Array.isArray(a.destinatarios) ? a.destinatarios : [], activoDesde: a.activoDesde ?? null };
 };
 
 /** Fijos + responsable, sin repetir aunque difieran en mayúsculas o espacios: quien está en ambos recibe UN correo. */
 export const destinatariosAviso = (fijos: string[], responsable?: string | null) =>
   [...new Set([...fijos, responsable].map((x) => x?.trim().toLowerCase()).filter((x): x is string => !!x))];
+
+/** Tope de avisos por corrida: un freno ante cualquier avalancha. */
+const MAX_POR_CORRIDA = 20;
 
 /** AAAA-MM-DD según el reloj de Chile (la plataforma opera en esa zona). */
 const diaChile = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(d);
@@ -52,8 +57,10 @@ const diasEntre = (desde: string, hasta: string) => Math.round((Date.parse(hasta
  *    silencio: el aviso es preventivo y esos se ven en el panel.
  * 3. Si el envío falla, la alerta queda PENDIENTE y se reintenta en la
  *    siguiente corrida; un documento con error no frena a los demás.
- * 4. Apagado o sin destinatarios no envía NI marca nada: al encenderlo,
- *    los avisos que correspondan salen entonces.
+ * 4. Al encenderlo NO sale lo acumulado: solo las alertas cuya fecha objetivo es igual o posterior al día en
+ *    que se encendió (`activoDesde`). Lo anterior se ve en el panel. (Al activarlos se mandaron cientos de
+ *    correos de golpe; esto lo impide.)
+ * 5. Tope por corrida (MAX_POR_CORRIDA): si algo se descontrola, salen pocos y el resto en la siguiente.
  */
 @Injectable()
 export class EvaluarVencimientosUseCase {
@@ -68,11 +75,13 @@ export class EvaluarVencimientosUseCase {
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
     const cfg = leerConfigAlertas(tenant?.config);
     if (!cfg.activo) return { enviados: 0, descartados: 0, omitido: 'avisos apagados' };
+    // Sin fecha de encendido (configuración antigua) se toma hoy: nunca se manda lo acumulado.
+    const desde = new Date(`${cfg.activoDesde?.slice(0, 10) ?? diaChile(hoy)}T00:00:00Z`);
 
     const pendientes = await this.prisma.enTenant(
       (tx) =>
         tx.alerta.findMany({
-          where: { estado: 'PENDIENTE', fechaObjetivo: { lte: hoy } },
+          where: { estado: 'PENDIENTE', fechaObjetivo: { lte: hoy, gte: desde } },
           include: {
             documento: {
               include: { tipo: true, responsable: true, trabajador: { include: { cargo: true, instalacion: true } } },
@@ -103,7 +112,9 @@ export class EvaluarVencimientosUseCase {
     let enviados = 0;
     let descartados = 0;
 
+    let enviadosCorrida = 0;
     for (const [documentoId, filas] of porDocumento) {
+      if (enviadosCorrida >= MAX_POR_CORRIDA) break; // el resto sale en la próxima corrida
       const d = filas[0].documento;
       const vence = d.fechaVencimiento ? d.fechaVencimiento.toISOString().slice(0, 10) : null;
       const dias = vence ? diasEntre(hoyChile, vence) : -1;
@@ -144,7 +155,7 @@ export class EvaluarVencimientosUseCase {
         await tx.alerta.updateMany({ where: { id: { in: ids } }, data: { estado: 'ENVIADA', enviadaAt: new Date() } });
         await tx.alerta.updateMany({ where: { documentoId, estado: 'PENDIENTE' }, data: { estado: 'DESCARTADA' } });
       }, tenantId);
-      enviados++;
+      enviados++; enviadosCorrida++;
     }
 
     if (enviados || descartados) this.log.log(`Tenant ${tenantId}: ${enviados} aviso(s) enviados, ${descartados} descartados`);

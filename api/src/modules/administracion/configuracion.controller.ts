@@ -90,7 +90,9 @@ export class ConfiguracionController {
     const previo = (actual?.config ?? {}) as any;
     await this.prisma.tenant.update({
       where: { id: tenantId },
-      data: { config: { ...previo, alertas: { activo: dto.activo, destinatarios: dto.destinatarios } } as Prisma.InputJsonObject },
+      // Al pasar de apagado a encendido se anota el momento: solo salen avisos de ahí en adelante, no lo acumulado.
+      data: { config: { ...previo, alertas: { activo: dto.activo, destinatarios: dto.destinatarios,
+        activoDesde: dto.activo ? (previo.alertas?.activo ? previo.alertas?.activoDesde ?? new Date().toISOString() : new Date().toISOString()) : null } } as Prisma.InputJsonObject },
     });
     return this.leerAlertas();
   }
