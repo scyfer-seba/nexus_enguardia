@@ -37,3 +37,4 @@ deploy/certs/
 
 # Plantillas reales con datos de los representantes legales: solo en el equipo y el servidor
 api/plantillas/*.docx
+!README.md
