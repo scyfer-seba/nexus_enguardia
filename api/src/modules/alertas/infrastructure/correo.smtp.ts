@@ -10,7 +10,7 @@ import { asuntoLicencia, type AvisoLicencia } from '../application/avisar-licenc
  * configura por URL y no hay SDK propietario atado al código.
  *
  *   SMTP_URL=smtps://usuario%40ejemplo.cl:CLAVE@smtp.titan.email:465
- *   CORREO_DESDE="Nexus Core · ENGUARDIA <admin@ejemplo.cl>"
+ *   CORREO_DESDE="Nexus Core · ENGUARDIA <alertas@ejemplo.cl>"
  *
  * El remitente debe ser el mismo buzón con el que se inicia sesión (o un
  * alias suyo): Titan rechaza o reescribe un remitente ajeno. La `@` del usuario
@@ -23,7 +23,7 @@ import { asuntoLicencia, type AvisoLicencia } from '../application/avisar-licenc
 @Injectable()
 export class CorreoSmtp implements EnvioCorreo, OnModuleDestroy {
   private readonly log = new Logger('CorreoSmtp');
-  private readonly desde = process.env.CORREO_DESDE ?? 'Nexus Core <admin@ejemplo.cl>';
+  private readonly desde = process.env.CORREO_DESDE ?? 'Nexus Core <alertas@ejemplo.cl>';
   private readonly transporte: Transporter = createTransport(opcionesSmtp(process.env.SMTP_URL));
 
   async enviarAviso(a: AvisoDocumento): Promise<void> {

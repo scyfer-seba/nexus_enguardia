@@ -29,7 +29,7 @@ const RUT = arg('--rut')?.replace(/\./g, '').toUpperCase();
 const APLICAR = process.argv.includes('--aplicar');
 const FECHAS: Record<string, { fechaEmision?: string | null; fechaVencimiento?: string | null }> =
   arg('--fechas') ? JSON.parse(fs.readFileSync(arg('--fechas')!, 'utf8')) : {};
-const ADMIN_EMAIL = 'admin@ejemplo.cl';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? 'admin@ejemplo.cl';
 if (!RAIZ || !RUT) throw new Error('Uso: importar-trabajador.ts "<carpeta>" --rut 12345678-9 [--fechas f.json] [--aplicar]');
 
 const db = new PrismaClient({ datasourceUrl: process.env.DIRECT_URL });

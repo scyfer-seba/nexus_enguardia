@@ -55,7 +55,7 @@ function lev(a: string, b: string) {
 }
 
 async function main() {
-  const admin = await db.usuario.findFirstOrThrow({ where: { email: 'admin@ejemplo.cl' } });
+  const admin = await db.usuario.findFirstOrThrow({ where: { email: process.env.ADMIN_EMAIL ?? 'admin@ejemplo.cl' } });
   const tenantId = admin.tenantId;
   const enTenant = <T>(fn: (tx: PrismaClient) => Promise<T>) =>
     db.$transaction(async (tx) => { await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`; return fn(tx as PrismaClient); }, { maxWait: 15_000, timeout: 300_000 });

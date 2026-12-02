@@ -18,6 +18,9 @@ const ejecutar = promisify(execFile);
 const RAIZ = path.resolve(__dirname, '../../../..'); // dist/src/modules/contratacion → api/
 const PLANTILLAS = path.join(RAIZ, 'plantillas');
 const TOOLS = path.join(RAIZ, 'tools');
+// Las plantillas reales (con los representantes legales) no van al repositorio: si faltan, se usan las de ejemplo.
+const leerPlantilla = (nombre: string) =>
+  readFile(path.join(PLANTILLAS, nombre)).catch(() => readFile(path.join(PLANTILLAS, 'ejemplo', nombre)));
 const SOFFICE = process.env.SOFFICE ?? (process.platform === 'win32' ? 'C:/Program Files/LibreOffice/program/soffice.exe' : 'soffice');
 
 const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha AAAA-MM-DD');
@@ -79,7 +82,7 @@ export class ContratacionController {
   private async pdf(res: Response, plantilla: string, valores: Record<string, string>, nombre: string) {
     const pdf = await enTemporal(async (dir) => {
       const docx = path.join(dir, 'doc.docx'), salida = path.join(dir, 'doc.pdf');
-      await writeFile(docx, rellenarDocx(await readFile(path.join(PLANTILLAS, plantilla)), valores));
+      await writeFile(docx, rellenarDocx(await leerPlantilla(plantilla), valores));
       // LibreOffice sin pantalla. Perfil propio en la carpeta temporal: dos conversiones a la vez no chocan.
       await ejecutar(SOFFICE, ['--headless', '--norestore', `-env:UserInstallation=${pathToFileURL(path.join(dir, 'perfil')).href}`,
         '--convert-to', 'pdf', '--outdir', dir, docx], { timeout: 120_000 });

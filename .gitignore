@@ -34,3 +34,6 @@ deploy/certs/
 
 # Notas y guías internas: solo en este equipo
 *.md
+
+# Plantillas reales con datos de los representantes legales: solo en el equipo y el servidor
+api/plantillas/*.docx
