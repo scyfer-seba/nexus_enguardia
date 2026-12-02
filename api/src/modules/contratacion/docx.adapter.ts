@@ -1,5 +1,5 @@
 import AdmZip from 'adm-zip';
-import { sustituirVariables, variablesRequeridas } from '../domain/plantilla-docx';
+import { sustituirVariables, variablesRequeridas } from './plantilla-docx';
 
 /**
  * Puente entre el .docx (un ZIP) y las funciones puras de sustitución. Aquí

@@ -48,15 +48,6 @@ const PERMISOS: [string, string, string][] = [
   ['sgi.aprobar', 'Sistema de gestión', 'Aprobar documentos del SGI'],
   ['sgi.publicar', 'Sistema de gestión', 'Poner en vigencia'],
   ['sgi.obsoletizar', 'Sistema de gestión', 'Declarar obsoleto'],
-  ['audit.ver', 'Auditorías', 'Ver auditorías'],
-  ['audit.crear', 'Auditorías', 'Crear auditorías'],
-  ['audit.requisitos', 'Auditorías', 'Gestionar requisitos'],
-  ['audit.cerrar', 'Auditorías', 'Cerrar auditorías'],
-  ['gen.ver', 'Generador', 'Ver plantillas y documentos generados'],
-  ['gen.generar', 'Generador', 'Generar documentos'],
-  ['gen.emitir', 'Generador', 'Emitir documentos'],
-  ['reporte.ver', 'Reportes', 'Ver reportes'],
-  ['reporte.exportar', 'Reportes', 'Exportar reportes'],
   ['liq.ver', 'Liquidaciones', 'Ver liquidaciones'],
   ['liq.crear', 'Liquidaciones', 'Crear lotes y cargar archivos'],
   ['liq.eliminar', 'Liquidaciones', 'Eliminar archivos y lotes'],
@@ -68,15 +59,14 @@ const MATRIZ: Record<string, string[]> = {
   'Recursos Humanos': [
     'personal.ver', 'personal.crear', 'personal.eliminar', 'personal.bancario',
     'doc.ver', 'doc.subir', 'doc.descargar', 'doc.sensible', 'adm.bitacora',
-    'sgi.ver', 'sgi.crear', 'audit.ver', 'audit.crear', 'audit.requisitos',
-    'gen.ver', 'gen.generar', 'reporte.ver', 'reporte.exportar',
+    'sgi.ver', 'sgi.crear',
     'liq.ver', 'liq.crear', 'liq.eliminar', 'envio.usar',
   ],
   Supervisor: [
     'personal.ver', 'doc.ver', 'doc.subir', 'doc.descargar',
-    'sgi.ver', 'audit.ver', 'gen.ver', 'reporte.ver', 'envio.usar',
+    'sgi.ver', 'envio.usar',
   ],
-  Consulta: ['personal.ver', 'doc.ver', 'sgi.ver', 'audit.ver', 'reporte.ver', 'liq.ver', 'envio.usar'],
+  Consulta: ['personal.ver', 'doc.ver', 'sgi.ver', 'liq.ver', 'envio.usar'],
 };
 
 const DESCRIPCIONES: Record<string, string> = {

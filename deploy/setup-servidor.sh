@@ -41,6 +41,15 @@ ufw allow 80/tcp
 ufw allow 443/tcp
 ufw --force enable
 
+# Oracle Cloud: sus imágenes de Ubuntu traen reglas de iptables propias que
+# rechazan todo salvo SSH, por encima de ufw. Se abren 80 y 443 también ahí.
+# (Además hay que abrirlos en la "Security List" de la red, desde la consola web.)
+if [ -f /etc/iptables/rules.v4 ]; then
+  iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
+  iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+  netfilter-persistent save
+fi
+
 echo "▸ fail2ban contra fuerza bruta en SSH"
 apt-get install -y -qq fail2ban
 systemctl enable --now fail2ban

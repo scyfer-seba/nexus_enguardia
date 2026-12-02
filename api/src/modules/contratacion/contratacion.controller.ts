@@ -5,18 +5,20 @@ import { promisify } from 'node:util';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { PermisosGuard, Requiere } from '../../common/rbac/permisos.guard';
 import { PERMISOS } from '../../../packages/domain/documentos.schema';
 import { rutValido } from '../../../packages/domain/rut';
 import { ZodPipe } from '../documentos/interface/zod.pipe';
-import { rellenarDocx } from '../generador/infrastructure/docx.adapter';
+import { rellenarDocx } from './docx.adapter';
 import { valoresAnexo, valoresContrato } from './formato';
 
 const ejecutar = promisify(execFile);
 const RAIZ = path.resolve(__dirname, '../../../..'); // dist/src/modules/contratacion → api/
 const PLANTILLAS = path.join(RAIZ, 'plantillas');
 const TOOLS = path.join(RAIZ, 'tools');
+const SOFFICE = process.env.SOFFICE ?? (process.platform === 'win32' ? 'C:/Program Files/LibreOffice/program/soffice.exe' : 'soffice');
 
 const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha AAAA-MM-DD');
 const txt = (max = 200) => z.string().trim().min(1, 'Obligatorio').max(max);
@@ -44,7 +46,7 @@ async function enTemporal<T>(fn: (dir: string) => Promise<T>) {
  * Contratación: lee la cédula (zona MRZ, validada con sus dígitos de control) y arma el contrato
  * de guardia + inducción o el anexo de vinculación desde las plantillas Word, entregando un PDF
  * con texto seleccionable. No guarda nada: el contrato que vale es el firmado, que se sube después.
- * ponytail: Word por COM (un documento a la vez, ~15 s); si hay muchos usuarios simultáneos, LibreOffice en cola.
+ * ponytail: un LibreOffice por documento (~5-15 s); si hay muchos usuarios simultáneos, una cola.
  */
 @Controller('v1/contratacion')
 @UseGuards(PermisosGuard)
@@ -78,7 +80,9 @@ export class ContratacionController {
     const pdf = await enTemporal(async (dir) => {
       const docx = path.join(dir, 'doc.docx'), salida = path.join(dir, 'doc.pdf');
       await writeFile(docx, rellenarDocx(await readFile(path.join(PLANTILLAS, plantilla)), valores));
-      await ejecutar('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(TOOLS, 'docx-a-pdf.ps1'), docx, salida], { timeout: 120_000 });
+      // LibreOffice sin pantalla. Perfil propio en la carpeta temporal: dos conversiones a la vez no chocan.
+      await ejecutar(SOFFICE, ['--headless', '--norestore', `-env:UserInstallation=${pathToFileURL(path.join(dir, 'perfil')).href}`,
+        '--convert-to', 'pdf', '--outdir', dir, docx], { timeout: 120_000 });
       return readFile(salida);
     });
     res.setHeader('Content-Type', 'application/pdf');

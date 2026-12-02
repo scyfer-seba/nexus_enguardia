@@ -31,12 +31,8 @@ git pull --ff-only
 echo "▸ Construyendo imágenes"
 "${DC[@]}" build
 
-echo "▸ Migraciones"
-# Se aplican ANTES de levantar la versión nueva y deben ser compatibles hacia
-# atrás: durante unos segundos conviven código viejo y esquema nuevo. Por eso
-# nunca se renombra ni se borra una columna en el mismo despliegue que la deja
-# de usar; se hace en dos entregas separadas.
-"${DC[@]}" run --rm api npx prisma migrate deploy
+# Sin migraciones automáticas: el esquema vive en la base (se trae con el respaldo)
+# y los cambios van como scripts en api/prisma/sql/, que se aplican a mano y en orden.
 
 echo "▸ Levantando servicios"
 "${DC[@]}" up -d --remove-orphans

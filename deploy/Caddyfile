@@ -1,18 +1,14 @@
-# Caddy resuelve TLS solo: pide el certificado a Let's Encrypt, lo renueva y
-# redirige HTTP a HTTPS sin configuración adicional. Es la razón principal
-# para preferirlo sobre nginx en una instalación de un solo servidor.
-
 {$DOMINIO} {
 	encode zstd gzip
 
-	# Cabeceras de seguridad. HSTS solo cuando el dominio ya funciona por
-	# HTTPS: activarlo antes deja el sitio inaccesible si algo falla.
+	# Cabeceras de seguridad (las mismas que web/serve-prod.js).
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
-		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "geolocation=(), camera=(), microphone=()"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=()"
 		-Server
 	}
 
@@ -21,6 +17,13 @@
 	handle /api/* {
 		uri strip_prefix /api
 		reverse_proxy api:3000
+	}
+
+	# Archivos con URL firmada, por el mismo dominio. La API firma con
+	# S3_ENDPOINT_PUBLICO=https://{$DOMINIO}: el Host y la ruta (que empieza por
+	# el bucket) llegan intactos a MinIO, así que la firma cuadra. No recortar.
+	handle /enguardia-documentos/* {
+		reverse_proxy minio:9000
 	}
 
 	# La aplicación es una SPA: cualquier ruta desconocida devuelve index.html.
@@ -36,35 +39,5 @@
 			roll_keep 14
 		}
 		format json
-	}
-}
-
-# ── Archivos ────────────────────────────────────────────────────────────────
-# El almacén va en un SUBDOMINIO propio, no en una ruta del dominio principal.
-#
-# Motivo: las URLs de subida y descarga van firmadas, y la firma cubre el host
-# Y la ruta completa. Un `handle /archivos/*` con `strip_prefix` cambia la ruta
-# entre lo que se firmó y lo que recibe MinIO, que responde
-# SignatureDoesNotMatch. Con subdominio, Caddy reenvía la petición intacta y
-# conserva el Host original, de modo que la firma cuadra.
-#
-# Requiere un registro A de archivos.tudominio.cl apuntando al mismo servidor.
-# Si usas Cloudflare R2 o S3 en vez de MinIO, este bloque sobra: firma con la
-# URL del proveedor y no pasa por aquí.
-# El valor por omisión evita que Caddy falle al arrancar cuando la variable no
-# está definida —un bloque de sitio sin dirección es un error de sintaxis, no
-# un bloque que se ignora—. `http://` fuerza texto plano y evita que Caddy
-# intente emitir un certificado para un nombre que no existe. En la
-# instalación de oficina este puerto no se publica y nadie lo alcanza.
-{$DOMINIO_ARCHIVOS:http://localhost:9080} {
-	encode zstd gzip
-
-	# Sin límite de tamaño aquí: lo impone la propia firma, que incluye el
-	# Content-Length exacto del archivo.
-	reverse_proxy minio:9000
-
-	header {
-		X-Content-Type-Options "nosniff"
-		-Server
 	}
 }

@@ -126,23 +126,6 @@ export const PERMISOS = {
   SGI_PUBLICAR: 'sgi.publicar',
   SGI_OBSOLETIZAR: 'sgi.obsoletizar',
 
-  // ─── Guardia Core: auditorías ────────────────────────────────────────────
-  AUDIT_VER: 'audit.ver',
-  AUDIT_CREAR: 'audit.crear',
-  AUDIT_REQUISITOS: 'audit.requisitos',
-  AUDIT_CERRAR: 'audit.cerrar',
-
-  // ─── Guardia Core: generador documental ─────────────────────────────────
-  GEN_VER: 'gen.ver',
-  GEN_GENERAR: 'gen.generar',
-  // Sensible: en un proyecto con MFA reciente iría detrás de esa comprobación,
-  // igual que DOC_DESCARGAR. El proyecto base no la tiene, así que hoy es un
-  // permiso plano. Ver nota en generador/interface/generador.controller.ts.
-  GEN_EMITIR: 'gen.emitir',
-
-  // ─── Guardia Core: reportes ────────────────────────────────────────────
-  REPORTE_VER: 'reporte.ver',
-  REPORTE_EXPORTAR: 'reporte.exportar',
 
   // ─── Liquidaciones de sueldo (independiente de documentos) ──────────────
   LIQ_VER: 'liq.ver',

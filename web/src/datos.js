@@ -194,30 +194,6 @@ export const api = {
   subirArchivoSgi: (id, d) => pedir('/v1/sgi/' + id + '/archivo', { method: 'POST', body: JSON.stringify(d) }),
   descargarArchivoSgi: (id) => pedir('/v1/sgi/' + id + '/archivo'),
 
-  // ─── Guardia Core: auditorías ─────────────────────────────────────────
-  auditorias: (filtros = {}) => pedir('/v1/auditorias?' + new URLSearchParams(limpiar(filtros))),
-  auditoria: (id) => pedir('/v1/auditorias/' + id),
-  crearAuditoria: (d) => pedir('/v1/auditorias', { method: 'POST', body: JSON.stringify(d) }),
-  crearProcesoAuditoriaSgi: (d) => pedir('/v1/auditorias/proceso-sgi', { method: 'POST', body: JSON.stringify(d) }),
-  fijarRequisito: (id, d) => pedir('/v1/auditorias/' + id + '/requisitos', { method: 'POST', body: JSON.stringify(d) }),
-  aprobarRequisito: (audId, reqId) =>
-    pedir('/v1/auditorias/' + audId + '/requisitos/' + reqId + '/aprobar', { method: 'POST' }),
-  eliminarAuditoria: (id) => pedir('/v1/auditorias/' + id, { method: 'DELETE' }),
-  cerrarAuditoria: (id) => pedir('/v1/auditorias/' + id + '/cerrar', { method: 'POST' }),
-
-  // ─── Guardia Core: generador ─────────────────────────────────────────
-  plantillas: () => pedir('/v1/generador/plantillas'),
-  crearPlantilla: (d) => pedir('/v1/generador/plantillas', { method: 'POST', body: JSON.stringify(d) }),
-  subirVersionPlantilla: (id, d) =>
-    pedir('/v1/generador/plantillas/' + id + '/versiones', { method: 'POST', body: JSON.stringify(d) }),
-  componerPlantilla: (id, d) =>
-    pedir('/v1/generador/plantillas/' + id + '/componer', { method: 'POST', body: JSON.stringify(d) }),
-  generar: (d) => pedir('/v1/generador', { method: 'POST', body: JSON.stringify(d) }),
-  emitirGenerado: (id) => pedir('/v1/generador/' + id + '/emitir', { method: 'POST' }),
-
-  // ─── Guardia Core: reportes ──────────────────────────────────────────
-  reportesCatalogo: () => pedir('/v1/reportes/catalogo'),
-  reporte: (codigo, filtros = {}) => pedir('/v1/reportes/' + codigo + '?' + new URLSearchParams(limpiar(filtros))),
 
   // ─── Liquidaciones de sueldo (independiente de documentos) ────────────
   lotesLiquidacion: () => pedir('/v1/liquidaciones'),

@@ -27,12 +27,9 @@ import {
   FormTrabajador, FormDesvincular, FormCliente, FormInstalacion, FormCargo, FormTipoDocumento, FormUsuario, FormClaveUsuario, FormRol,
 } from "./formularios.jsx";
 import SistemaGestion from "./modules/SistemaGestion.jsx";
-import Auditorias from "./modules/Auditorias.jsx";
-import Generador from "./modules/Generador.jsx";
 import Contratacion from "./modules/Contratacion.jsx";
 import Correos from "./modules/Correos.jsx";
 import Licencias from "./modules/Licencias.jsx";
-import Reportes from "./modules/Reportes.jsx";
 import Mensuales, { MensualesTrabajador, pendientesMensuales } from "./modules/Mensuales.jsx";
 import Liquidaciones from "./modules/Liquidaciones.jsx";
 import Envios from "./modules/Envios.jsx";
@@ -3240,9 +3237,6 @@ const construirNav = (vencidos, trabajadores) => [
   ]},
   { grupo: "SGI y cumplimiento", items: [
     { id: "sgi", label: "Sistema de gestión", icon: FileCheck2, permiso: "sgi.ver" },
-    { id: "auditorias", label: "Auditorías", icon: BadgeCheck, permiso: "audit.ver" },
-    { id: "generador", label: "Generador", icon: FileText, permiso: "gen.ver" },
-    { id: "reportes", label: "Reportes", icon: ScrollText, permiso: "reporte.ver" },
   ]},
   { grupo: "Administración", items: [
     { id: "usuarios", label: "Usuarios", icon: UserCog, permiso: "adm.usuarios" },
@@ -3262,8 +3256,8 @@ const TITULOS = {
   contratos: "Contratos", anexos: "Anexos", finiquitos: "Finiquitos", liquidaciones: "Liquidaciones", mensuales: "Documentos mensuales",
   certificados: "Certificados", instalaciones: "Instalaciones", cargos: "Cargos",
   usuarios: "Usuarios", roles: "Roles y permisos", bitacora: "Bitácora", correos: "Correos", config: "Configuración",
-  sgi: "Sistema de gestión", auditorias: "Auditorías",
-  generador: "Generador", contratacion: "Generador de contratos", reportes: "Reportes",
+  sgi: "Sistema de gestión",
+  contratacion: "Generador de contratos",
 };
 
 /**
@@ -3539,12 +3533,9 @@ export default function App() {
     bitacora: <Bitacora aviso={aviso} />,
     config: <Config aviso={aviso} recargar={recargar} />,
     sgi: <SistemaGestion aviso={aviso} />,
-    auditorias: <Auditorias aviso={aviso} />,
-    generador: <Generador aviso={aviso} />,
     contratacion: <Contratacion aviso={aviso} />,
     correos: <Correos aviso={aviso} />,
     licencias: <Licencias aviso={aviso} />,
-    reportes: <Reportes aviso={aviso} />,
   };
 
   return (

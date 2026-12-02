@@ -1,13 +1,18 @@
-# Producción en un solo servidor.
+# Producción en un solo servidor (pensado para Oracle Cloud Always Free:
+# ARM Ampere, 4 núcleos y 24 GB; funciona igual en cualquier VPS Linux).
 #
-# Diferencias clave con el compose de desarrollo:
-#   · Ningún servicio de datos publica puertos al exterior. Postgres y
-#     MinIO solo son alcanzables desde la red interna de Docker. La única
-#     puerta de entrada es Caddy (80/443).
-#   · Todo lleva límites de memoria y política de reinicio.
-#   · Las credenciales vienen de .env.production, nunca del archivo.
+#   · Ningún servicio de datos publica puertos. La única puerta es Caddy (80/443),
+#     que también reenvía los archivos firmados a MinIO por el mismo dominio.
+#   · Todo se reinicia solo (también tras reiniciar el servidor), con límites de
+#     memoria y registros acotados para que el disco no se llene.
+#   · Las credenciales vienen de .env.production, nunca de este archivo.
 
 name: enguardia
+
+x-registros: &registros
+  logging:
+    driver: json-file
+    options: { max-size: '20m', max-file: '5' }
 
 services:
   caddy:
@@ -15,42 +20,46 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.web
     restart: unless-stopped
+    <<: *registros
     environment:
       DOMINIO: ${DOMINIO}
-      DOMINIO_ARCHIVOS: ${DOMINIO_ARCHIVOS}
     ports: ['80:80', '443:443']
     volumes:
       - caddy-data:/data          # certificados: NO borrar, se pierde el TLS
       - caddy-config:/config
       - caddy-logs:/var/log/caddy
-    depends_on: [api]
+    depends_on: [api, minio]
 
   api:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.api
     restart: unless-stopped
+    <<: *registros
     env_file: [.env.production]
-    environment: &credenciales_compuestas
-      # `env_file:` inyecta .env.production tal cual, SIN interpretar ${...}
-      # que haya dentro de él — por eso las URLs que combinan varios secretos
-      # se arman aquí, al nivel del propio docker-compose.yml, que es el
-      # único lugar donde ${POSTGRES_PASSWORD} y compañía se resuelven de
-      # verdad. Requiere invocar `docker compose` con
-      # `--env-file .env.production` (ver GUIA-DESPLIEGUE.md).
+    environment:
+      # `env_file:` inyecta .env.production tal cual, SIN interpretar ${...}:
+      # las URLs que combinan secretos se arman aquí. Requiere invocar
+      # `docker compose` con `--env-file .env.production` (ver desplegar.sh).
       DATABASE_URL: postgresql://enguardia_app:${APP_PASSWORD}@postgres:5432/enguardia?schema=public&connection_limit=20
       DIRECT_URL: postgresql://eg_owner:${POSTGRES_PASSWORD}@postgres:5432/enguardia?schema=public
       AWS_ACCESS_KEY_ID: ${S3_USER}
       AWS_SECRET_ACCESS_KEY: ${S3_PASSWORD}
+      S3_ENDPOINT: http://minio:9000
+      S3_ENDPOINT_PUBLICO: https://${DOMINIO}
+      WEB_ORIGIN: https://${DOMINIO}
     depends_on:
       postgres: { condition: service_healthy }
+      minio: { condition: service_healthy }
     deploy:
       resources:
-        limits: { memory: 1g }
+        # Node + LibreOffice + OCR en un mismo contenedor.
+        limits: { memory: 3g }
 
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    <<: *registros
     environment:
       POSTGRES_USER: eg_owner
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -64,40 +73,57 @@ services:
       test: ['CMD-SHELL', 'pg_isready -U eg_owner -d enguardia']
       interval: 10s
       retries: 5
-    # Ajustes para un servidor de 8 GB. Con más memoria, sube shared_buffers
-    # a 1/4 de la RAM y effective_cache_size a 3/4.
+    # Holgado para un servidor de 12-24 GB.
     command: >
       postgres
-      -c shared_buffers=2GB
-      -c effective_cache_size=6GB
+      -c shared_buffers=1GB
+      -c effective_cache_size=4GB
       -c work_mem=16MB
       -c maintenance_work_mem=256MB
       -c max_connections=100
       -c log_min_duration_statement=500
     deploy:
       resources:
-        limits: { memory: 3g }
+        limits: { memory: 4g }
 
   minio:
     image: minio/minio:latest
     restart: unless-stopped
+    <<: *registros
     environment:
       MINIO_ROOT_USER: ${S3_USER}
       MINIO_ROOT_PASSWORD: ${S3_PASSWORD}
-      # URL pública para que las descargas firmadas apunten al dominio real
-      # y no a un host interno inalcanzable desde el navegador.
-      MINIO_BROWSER_REDIRECT_URL: https://${DOMINIO_ARCHIVOS}
     command: server /data
     volumes: [minio-data:/data]
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 10s
+      retries: 10
     deploy:
       resources:
         limits: { memory: 1g }
 
-  # Respaldo diario: corre, escribe y termina. Lo dispara el cron del host.
+  # Crea el bucket privado si no existe y termina.
+  minio-init:
+    image: minio/mc:latest
+    restart: 'no'
+    depends_on: { minio: { condition: service_healthy } }
+    environment:
+      S3_USER: ${S3_USER}
+      S3_PASSWORD: ${S3_PASSWORD}
+    entrypoint: >
+      /bin/sh -c "mc alias set eg http://minio:9000 $$S3_USER $$S3_PASSWORD &&
+      mc mb --ignore-existing eg/enguardia-documentos && mc anonymous set none eg/enguardia-documentos"
+
+  # Respaldo diario (base + archivos), cifrado y copiado fuera del servidor.
+  # Lo dispara el cron del host: ver GUIA-ORACLE.md.
   backup:
-    image: postgres:16-alpine
+    image: alpine:3.20
     profiles: [manual]
     env_file: [.env.production]
+    environment:
+      S3_USER: ${S3_USER}
+      S3_PASSWORD: ${S3_PASSWORD}
     volumes:
       - ./backup.sh:/backup.sh:ro
       - backups:/respaldos
