@@ -4,7 +4,7 @@ import { ALMACEN_SGI, type AlmacenSgi } from '../infrastructure/sgi.almacen';
 import { DocxSgi } from '../infrastructure/firma-docx';
 import { PdfSgi } from '../infrastructure/firma-pdf';
 import { ESTAMPAS, XlsxSgi } from '../infrastructure/firma-xlsx';
-import { construirOficio, contenidoOficio, dimensionesPng, numeroOficio, partesFechaChile, type DatosDocumento, type ParamsOficio } from '../domain/oficio';
+import { FIRMA_CM, FIRMA_EMU, construirOficio, contenidoOficio, dimensionesPng, numeroOficio, partesFechaChile, type DatosDocumento, type ParamsOficio } from '../domain/oficio';
 import { PrismaService } from '../../../common/tenant/prisma.service';
 import { contextoActual } from '../../../common/tenant/contexto';
 import { PERMISOS } from '../../../../packages/domain/documentos.schema';
@@ -12,9 +12,6 @@ import { PERMISOS } from '../../../../packages/domain/documentos.schema';
 const MIME_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MIME_PDF = 'application/pdf';
-/** Alto de la firma en la página: 3,5 cm (1 cm = 360.000 EMU); el ancho sale de su proporción. */
-const ALTO_FIRMA_CM = 3.5;
-const ALTO_FIRMA_EMU = ALTO_FIRMA_CM * 360_000;
 
 /** Lo que vive en `tenants.config.firma`: quién firma, con qué imágenes y quién puede apretar «Firmar». */
 export interface ConfigFirma {
@@ -136,7 +133,7 @@ export class FirmarSgiUseCase {
     // Lo que el propio documento dice de sí mismo manda; lo que no traiga se completa con lo registrado en la plataforma.
     const params = (d: DatosDocumento): ParamsOficio => ({
       numero, fecha: hoy, tipo: doc.tipo, codigo: d.codigo ?? doc.codigo, nombre: d.nombre ?? doc.titulo, revision: d.revision ?? '01',
-      firmante, imagen: { cx: Math.round((ALTO_FIRMA_EMU * conRaya.ancho) / conRaya.alto), cy: ALTO_FIRMA_EMU },
+      firmante, imagen: FIRMA_EMU,
     });
 
     let nuevo: Buffer;
@@ -147,7 +144,7 @@ export class FirmarSgiUseCase {
       } else if (archivo.mime === MIME_PDF) {
         const d = await PdfSgi.abrir(original);
         const p = params(await d.datos());
-        nuevo = await d.conOficio(contenidoOficio(p), conRaya.png, { ancho: (ALTO_FIRMA_CM * conRaya.ancho) / conRaya.alto, alto: ALTO_FIRMA_CM });
+        nuevo = await d.conOficio(contenidoOficio(p), conRaya.png, FIRMA_CM);
       } else {
         // Excel: el código y el nombre son los de la plataforma; solo la revisión se lee del libro si la declara.
         const d = new XlsxSgi(original);

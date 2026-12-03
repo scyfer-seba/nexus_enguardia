@@ -1,5 +1,5 @@
 import AdmZip from 'adm-zip';
-import type { ContenidoOficio, DatosDocumento } from '../domain/oficio';
+import { FIRMA_CM, FIRMA_EMU, type ContenidoOficio, type DatosDocumento } from '../domain/oficio';
 
 /** Nombre de la hoja del oficio: es también la marca que dice que el libro ya está firmado. */
 export const HOJA_OFICIO = 'Oficio de aprobación';
@@ -211,11 +211,9 @@ export class XlsxSgi {
     fila(18, celdaTexto(`B${n + 1}`, e.normal, 'Aprobado por:'));
 
     // La firma (con su raya) flota sobre esta fila, centrada.
-    const altoFirmaCm = 3.5;
-    const cy = Math.round(altoFirmaCm * 360000);
-    const cx = Math.round((cy * fc.ancho) / fc.alto);
+    const { cx, cy } = FIRMA_EMU;
     const filaFirma = n + 1;
-    hueco(Math.ceil(altoFirmaCm * 28.35) + 4);
+    hueco(Math.ceil(FIRMA_CM.alto * 28.35) + 4);
 
     fila(16, celdaTexto(`B${n + 1}`, e.centro, c.firmante.nombre));
     fila(16, celdaTexto(`B${n + 1}`, e.centro, `RUT: ${c.firmante.rut}`));
@@ -293,17 +291,15 @@ export class XlsxSgi {
     for (const [fila, pt] of Object.entries(e.filas ?? {})) xml = fijarAltoFila(xml, Number(fila), pt);
     if (e.fecha) xml = fijarTexto(xml, e.fecha, fechaCorta);
 
-    // Medidas del rango y de la imagen: cabe entera, sin deformarse, centrada.
+    // Medidas del rango; la firma va siempre del mismo tamaño, centrada (si es más grande que la casilla, desborda).
     const { c1, r1, c2, r2 } = parseRango(e.rango);
     const anchoCol = anchosColumnas(xml), altoFila = altosFilas(xml);
     let W = 0, H = 0;
     for (let c = c1; c <= c2; c++) W += anchoCol(c);
     for (let r = r1; r <= r2; r++) H += altoFila(r);
-    const margen = 0.06 * 360000;
-    const k = Math.min((W - 2 * margen) / f.ancho, (H - 2 * margen) / f.alto);
-    const cx = Math.round(f.ancho * k), cy = Math.round(f.alto * k);
-    const col = ubicar(c1, c2 + 1, (W - cx) / 2, anchoCol);
-    const fil = ubicar(r1, r2 + 1, (H - cy) / 2, altoFila);
+    const { cx, cy } = FIRMA_EMU;
+    const col = ubicar(c1, c2 + 1, Math.max(0, (W - cx) / 2), anchoCol);
+    const fil = ubicar(r1, r2 + 1, Math.max(0, (H - cy) / 2), altoFila);
 
     // Dibujo de la hoja: se reutiliza el que tenga (logos, etc.) o se crea uno.
     const relHoja = `xl/worksheets/_rels/${h.ruta.split('/').pop()}.rels`;

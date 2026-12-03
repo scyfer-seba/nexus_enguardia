@@ -190,6 +190,10 @@ export interface ParamsOficio {
   imagen: { cx: number; cy: number };
 }
 
+/** Tamaño fijo de la firma en todo documento firmado (Word, PDF y Excel): 8,2 × 3,4 cm. */
+export const FIRMA_CM = { ancho: 8.2, alto: 3.4 };
+export const FIRMA_EMU = { cx: Math.round(FIRMA_CM.ancho * 360_000), cy: Math.round(FIRMA_CM.alto * 360_000) };
+
 /** El texto del oficio, sin formato: lo usan los tres renderizadores (Word, PDF y Excel). */
 export interface ContenidoOficio {
   /** «OFICIO N° GOS-001/2026» */
